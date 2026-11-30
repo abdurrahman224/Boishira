@@ -1,0 +1,6 @@
+{
+  "name": "OpenFolio",
+  "description": "Open-source PDF reader with customizable text scaling, persistent page bookmarks, free public-domain library, and AI document intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1500 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import express from 'express';
+import multer from 'multer';
+import { PDFDocument } from 'pdf-lib';
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  PDF_DIR,
+  addAiMessage,
+  clearAiMessages,
+  createBookmark,
+  createDocument,
+  createHighlight,
+  deleteBookmark,
+  deleteDocument,
+  deleteHighlight,
+  getDocumentById,
+  listAiMessages,
+  listBookmarksForDocument,
+  listDocuments,
+  listHighlightsForDocument,
+  listPageOcrForDocument,
+  updateBookmark,
+  updateDocument,
+  updateHighlight,
+  upsertPageOcr,
+} from './server/db.ts';
+import { ensureSeedLibrary } from './server/seedPdfs.ts';
+
+const PORT = 3000;
+const MAX_PDF_BYTES = 250 * 1024 * 1024; // 250 MB
+const MAX_URL_PDF_BYTES = 100 * 1024 * 1024; // 100 MB
+const CHUNK_SIZE_BYTES = 1024 * 1024; // 1 MB per chunk for reliable proxy traversal
+const SMALL_PDF_PARSE_LIMIT = 15 * 1024 * 1024; // 15 MB threshold for full pdf-lib parse
+const TMP_UPLOAD_DIR = path.resolve(path.dirname(PDF_DIR), 'tmp_uploads');
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+fs.mkdirSync(TMP_UPLOAD_DIR, { recursive: true });
+
+const app = express();
+app.use(express.json({ limit: '4mb' }));
+
+// Security headers
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+function isValidUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
+function getSafeTmpPath(filename: string): string {
+  const safeName = path.basename(filename);
+  const resolved = path.resolve(TMP_UPLOAD_DIR, safeName);
+  if (!resolved.startsWith(TMP_UPLOAD_DIR + path.sep)) {
+    throw new Error('Invalid temporary file path.');
+  }
+  return resolved;
+}
+
+function cleanupStaleUploads(): void {
+  try {
+    const now = Date.now();
+    const maxAgeMs = 2 * 60 * 60 * 1000;
+    for (const entry of fs.readdirSync(TMP_UPLOAD_DIR)) {
+      const fullPath = getSafeTmpPath(entry);
+      const stat = fs.statSync(fullPath);
+      if (now - stat.mtimeMs > maxAgeMs) {
+        fs.unlinkSync(fullPath);
+      }
+    }
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+function removeFileQuietly(filePath: string): void {
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // ignore unlink errors
+  }
+}
+
+function moveFileSafely(srcPath: string, destPath: string): void {
+  try {
+    fs.renameSync(srcPath, destPath);
+  } catch {
+    fs.copyFileSync(srcPath, destPath);
+    removeFileQuietly(srcPath);
+  }
+}
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, TMP_UPLOAD_DIR),
+    filename: (_req, _file, cb) => cb(null, `${crypto.randomUUID()}.upload`),
+  }),
+  limits: { fileSize: MAX_PDF_BYTES },
+});
+
+interface UploadSessionMeta {
+  uploadId: string;
+  fileName: string;
+  expectedSize: number;
+  receivedBytes: number;
+  title: string;
+  author: string;
+  category: string;
+  createdAt: number;
+}
+
+function readUploadMeta(uploadId: string): UploadSessionMeta | null {
+  if (!isValidUuid(uploadId)) return null;
+  const metaPath = getSafeTmpPath(`${uploadId}.json`);
+  if (!fs.existsSync(metaPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as UploadSessionMeta;
+  } catch {
+    return null;
+  }
+}
+
+function writeUploadMeta(meta: UploadSessionMeta): void {
+  const metaPath = getSafeTmpPath(`${meta.uploadId}.json`);
+  fs.writeFileSync(metaPath, JSON.stringify(meta));
+}
+
+async function countPdfPagesStreaming(filePath: string): Promise<number> {
+  return new Promise((resolve) => {
+    let total = 0;
+    let tail = '';
+    const stream = fs.createReadStream(filePath, { highWaterMark: 2 * 1024 * 1024 });
+    stream.on('data', (chunk: Buffer | string) => {
+      const str = typeof chunk === 'string' ? chunk : chunk.toString('latin1');
+      const combined = tail + str;
+      const searchWindow = combined.length > 48 ? combined.slice(0, -48) : combined;
+      const matches = searchWindow.match(/\/Type\s*\/Page\b(?!s)/g);
+      if (matches) {
+        total += matches.length;
+      }
+      tail = combined.slice(-48);
+    });
+    stream.on('end', () => {
+      const matches = tail.match(/\/Type\s*\/Page\b(?!s)/g);
+      if (matches) total += matches.length;
+      resolve(Math.max(1, total));
+    });
+    stream.on('error', () => resolve(1));
+  });
+}
+
+async function extractPdfMetadataFromFile(filePath: string): Promise<{
+  isValidPdf: boolean;
+  magicOffset: number;
+  cleanSize: number;
+  pageCount: number;
+  pdfTitle: string;
+  pdfAuthor: string;
+}> {
+  const stat = fs.statSync(filePath);
+  const headSize = Math.min(1024, stat.size);
+  const head = Buffer.alloc(headSize);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    fs.readSync(fd, head, 0, headSize, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const magicOffset = head.indexOf('%PDF-');
+  if (magicOffset === -1) {
+    return {
+      isValidPdf: false,
+      magicOffset: -1,
+      cleanSize: stat.size,
+      pageCount: 1,
+      pdfTitle: '',
+      pdfAuthor: '',
+    };
+  }
+
+  const cleanSize = Math.max(0, stat.size - magicOffset);
+
+  if (stat.size <= SMALL_PDF_PARSE_LIMIT) {
+    const rawBuffer = fs.readFileSync(filePath);
+    const cleanBuffer = magicOffset > 0 ? rawBuffer.subarray(magicOffset) : rawBuffer;
+    try {
+      const parsedPdf = await PDFDocument.load(cleanBuffer, {
+        ignoreEncryption: true,
+        updateMetadata: false,
+      });
+      return {
+        isValidPdf: true,
+        magicOffset,
+        cleanSize,
+        pageCount: Math.max(1, parsedPdf.getPageCount()),
+        pdfTitle: (parsedPdf.getTitle() ?? '').trim(),
+        pdfAuthor: (parsedPdf.getAuthor() ?? '').trim(),
+      };
+    } catch {
+      const latin = cleanBuffer.toString('latin1');
+      const pageMatches = latin.match(/\/Type\s*\/Page\b(?!s)/g);
+      return {
+        isValidPdf: true,
+        magicOffset,
+        cleanSize,
+        pageCount: Math.max(1, pageMatches ? pageMatches.length : 1),
+        pdfTitle: '',
+        pdfAuthor: '',
+      };
+    }
+  }
+
+  // For large PDFs (> 15 MB), count pages via streaming without loading the whole file into RAM.
+  const streamedPages = await countPdfPagesStreaming(filePath);
+  return {
+    isValidPdf: true,
+    magicOffset,
+    cleanSize,
+    pageCount: streamedPages,
+    pdfTitle: '',
+    pdfAuthor: '',
+  };
+}
+
+function isPrivateOrBlockedIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const norm = ip.toLowerCase();
+    if (norm === '::1' || norm === '::') return true;
+    if (norm.startsWith('fe80:') || norm.startsWith('fc') || norm.startsWith('fd')) return true;
+    if (norm.startsWith('::ffff:')) {
+      const mapped = norm.replace('::ffff:', '');
+      return isPrivateOrBlockedIp(mapped);
+    }
+    return false;
+  }
+  return true;
+}
+
+async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Invalid URL format.');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only HTTP and HTTPS URLs are permitted.');
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('Local or private network hosts are not allowed.');
+  }
+
+  if (net.isIP(host)) {
+    if (isPrivateOrBlockedIp(host)) {
+      throw new Error('Private or loopback IP addresses are not allowed.');
+    }
+    return parsed;
+  }
+
+  const records = await dns.lookup(host, { all: true });
+  if (!records.length) {
+    throw new Error('Could not resolve target hostname.');
+  }
+  for (const record of records) {
+    if (isPrivateOrBlockedIp(record.address)) {
+      throw new Error('Target host resolves to a restricted network range.');
+    }
+  }
+
+  return parsed;
+}
+
+function getSafePdfPath(filename: string): string {
+  const safeName = path.basename(filename);
+  const resolved = path.resolve(PDF_DIR, safeName);
+  if (!resolved.startsWith(PDF_DIR + path.sep)) {
+    throw new Error('Invalid file path.');
+  }
+  return resolved;
+}
+
+function createGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+// Health endpoint
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+// Serve open-source MySQL reference schema
+app.get('/api/schema/mysql', (_req, res) => {
+  try {
+    const schemaPath = path.resolve(process.cwd(), 'database', 'mysql_schema.sql');
+    const sql = fs.readFileSync(schemaPath, 'utf8');
+    res.type('text/plain').send(sql);
+  } catch {
+    res.status(404).json({ error: 'Schema file not found.' });
+  }
+});
+
+// List documents
+app.get('/api/documents', (req, res) => {
+  try {
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const starredOnly = req.query.starred === 'true';
+
+    let docs = listDocuments();
+    if (starredOnly) {
+      docs = docs.filter((d) => d.is_starred === 1);
+    }
+    if (category && category !== 'All' && category !== 'Bookmarked') {
+      docs = docs.filter((d) => d.category.toLowerCase() === category.toLowerCase());
+    }
+    if (search) {
+      docs = docs.filter(
+        (d) =>
+          d.title.toLowerCase().includes(search) ||
+          d.author.toLowerCase().includes(search) ||
+          d.description.toLowerCase().includes(search) ||
+          d.category.toLowerCase().includes(search)
+      );
+    }
+    res.json({ documents: docs });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to list documents.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Get single document + bookmarks + AI history
+app.get('/api/documents/:id', (req, res) => {
+  try {
+    const doc = getDocumentById(req.params.id);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const bookmarks = listBookmarksForDocument(doc.id);
+    const messages = listAiMessages(doc.id);
+    const highlights = listHighlightsForDocument(doc.id);
+    const ocrRows = listPageOcrForDocument(doc.id);
+    const ocrPages = ocrRows.map((row) => {
+      let paragraphs: string[] = [];
+      try {
+        paragraphs = JSON.parse(row.paragraphs_json) as string[];
+      } catch {
+        paragraphs = [];
+      }
+      return {
+        pageNumber: row.page_number,
+        paragraphs,
+        rawText: row.raw_text,
+      };
+    });
+    res.json({ document: doc, bookmarks, messages, highlights, ocrPages });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to load document.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Stream PDF binary securely with HTTP Byte-Range support for large files
+app.get('/api/documents/:id/file', (req, res) => {
+  try {
+    const doc = getDocumentById(req.params.id);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const filePath = getSafePdfPath(doc.filename);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'PDF file missing on disk.' });
+      return;
+    }
+    res.sendFile(filePath, {
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="${encodeURIComponent(doc.filename)}"`,
+      },
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to serve PDF file.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Initialize a chunked PDF upload session (bypasses proxy single-request body limits)
+app.post('/api/documents/upload/init', (req, res) => {
+  try {
+    cleanupStaleUploads();
+    const rawName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
+    const fileSize = Number(req.body?.fileSize);
+
+    if (!Number.isFinite(fileSize) || fileSize < 5) {
+      res.status(400).json({ error: 'Invalid PDF file size.' });
+      return;
+    }
+    if (fileSize > MAX_PDF_BYTES) {
+      res.status(400).json({ error: 'PDF file exceeds 250 MB limit.' });
+      return;
+    }
+
+    const uploadId = crypto.randomUUID();
+    const partPath = getSafeTmpPath(`${uploadId}.part`);
+    fs.writeFileSync(partPath, Buffer.alloc(0));
+
+    const meta: UploadSessionMeta = {
+      uploadId,
+      fileName: (rawName || 'Uploaded Document.pdf').slice(0, 240),
+      expectedSize: Math.round(fileSize),
+      receivedBytes: 0,
+      title: typeof req.body?.title === 'string' ? req.body.title.trim() : '',
+      author: typeof req.body?.author === 'string' ? req.body.author.trim() : '',
+      category: typeof req.body?.category === 'string' ? req.body.category.trim() : '',
+      createdAt: Date.now(),
+    };
+    writeUploadMeta(meta);
+
+    res.status(201).json({
+      uploadId,
+      chunkSize: CHUNK_SIZE_BYTES,
+      maxBytes: MAX_PDF_BYTES,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Could not initialize upload.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Append a binary chunk to an active upload session
+app.post(
+  '/api/documents/upload/:uploadId/chunk',
+  express.raw({ type: 'application/octet-stream', limit: '2mb' }),
+  async (req, res) => {
+    const { uploadId } = req.params;
+    const meta = readUploadMeta(uploadId);
+    if (!meta) {
+      res.status(404).json({ error: 'Upload session not found or expired.' });
+      return;
+    }
+
+    const partPath = getSafeTmpPath(`${uploadId}.part`);
+    const metaPath = getSafeTmpPath(`${uploadId}.json`);
+    try {
+      const chunk = req.body;
+      if (!Buffer.isBuffer(chunk) || chunk.length === 0) {
+        res.status(400).json({ error: 'Empty chunk received.' });
+        return;
+      }
+
+      const offsetHeader = req.header('x-chunk-offset');
+      if (offsetHeader !== undefined) {
+        const offset = Number(offsetHeader);
+        if (!Number.isInteger(offset) || offset !== meta.receivedBytes) {
+          res.status(409).json({
+            error: 'Chunk offset mismatch.',
+            expectedOffset: meta.receivedBytes,
+          });
+          return;
+        }
+      }
+
+      if (
+        meta.receivedBytes + chunk.length > MAX_PDF_BYTES ||
+        meta.receivedBytes + chunk.length > meta.expectedSize
+      ) {
+        removeFileQuietly(partPath);
+        removeFileQuietly(metaPath);
+        res.status(400).json({ error: 'Uploaded data exceeds declared file size.' });
+        return;
+      }
+
+      let dataToWrite = chunk;
+      if (meta.receivedBytes === 0) {
+        const head = chunk.subarray(0, Math.min(1024, chunk.length));
+        const magicOffset = head.indexOf('%PDF-');
+        if (magicOffset === -1) {
+          removeFileQuietly(partPath);
+          removeFileQuietly(metaPath);
+          res.status(400).json({ error: 'Uploaded file is not a valid PDF document.' });
+          return;
+        }
+        if (magicOffset > 0) {
+          dataToWrite = chunk.subarray(magicOffset);
+        }
+      }
+
+      await fs.promises.appendFile(partPath, dataToWrite);
+      meta.receivedBytes += chunk.length;
+      writeUploadMeta(meta);
+
+      res.json({ ok: true, receivedBytes: meta.receivedBytes });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to store upload chunk.';
+      res.status(500).json({ error: msg });
+    }
+  }
+);
+
+// Finalize a chunked upload session into a library PDF document
+app.post('/api/documents/upload/:uploadId/complete', async (req, res) => {
+  const { uploadId } = req.params;
+  const meta = readUploadMeta(uploadId);
+  if (!meta) {
+    res.status(404).json({ error: 'Upload session not found or expired.' });
+    return;
+  }
+
+  const partPath = getSafeTmpPath(`${uploadId}.part`);
+  const metaPath = getSafeTmpPath(`${uploadId}.json`);
+
+  try {
+    if (!fs.existsSync(partPath) || meta.receivedBytes !== meta.expectedSize) {
+      res.status(400).json({ error: 'Upload is incomplete. Please try uploading again.' });
+      return;
+    }
+
+    const { isValidPdf, cleanSize, pageCount, pdfTitle, pdfAuthor } =
+      await extractPdfMetadataFromFile(partPath);
+    if (!isValidPdf) {
+      removeFileQuietly(partPath);
+      removeFileQuietly(metaPath);
+      res.status(400).json({ error: 'Uploaded file is not a valid PDF document.' });
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const storedFilename = `${id}.pdf`;
+    const targetPath = getSafePdfPath(storedFilename);
+    moveFileSafely(partPath, targetPath);
+    removeFileQuietly(metaPath);
+
+    const rawOriginalTitle = meta.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+    const doc = createDocument({
+      id,
+      title: (meta.title || pdfTitle || rawOriginalTitle || 'Untitled PDF').slice(0, 180),
+      author: (meta.author || pdfAuthor || 'Uploaded Document').slice(0, 120),
+      category: (meta.category || 'Uploaded').slice(0, 48),
+      description: `Uploaded PDF · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
+      filename: storedFilename,
+      file_size: cleanSize,
+      page_count: pageCount,
+      source_type: 'uploaded',
+      is_starred: 0,
+    });
+
+    res.status(201).json({ document: doc });
+  } catch (error) {
+    removeFileQuietly(partPath);
+    removeFileQuietly(metaPath);
+    const msg = error instanceof Error ? error.message : 'Failed to finalize PDF upload.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Cancel/cleanup an incomplete upload session
+app.delete('/api/documents/upload/:uploadId', (req, res) => {
+  const { uploadId } = req.params;
+  if (!isValidUuid(uploadId)) {
+    res.status(400).json({ error: 'Invalid upload ID.' });
+    return;
+  }
+  removeFileQuietly(getSafeTmpPath(`${uploadId}.part`));
+  removeFileQuietly(getSafeTmpPath(`${uploadId}.json`));
+  res.json({ ok: true });
+});
+
+// Single-request PDF file upload (disk-backed, up to 250 MB)
+app.post('/api/documents/upload', upload.single('file'), async (req, res) => {
+  const tempPath = req.file?.path;
+  try {
+    const file = req.file;
+    if (!file || !tempPath) {
+      res.status(400).json({ error: 'Please select a PDF file to upload.' });
+      return;
+    }
+
+    const { isValidPdf, magicOffset, cleanSize, pageCount, pdfTitle, pdfAuthor } =
+      await extractPdfMetadataFromFile(tempPath);
+
+    if (!isValidPdf) {
+      res.status(400).json({ error: 'Uploaded file is not a valid PDF document.' });
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const storedFilename = `${id}.pdf`;
+    const targetPath = getSafePdfPath(storedFilename);
+
+    if (magicOffset > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const readStream = fs.createReadStream(tempPath, { start: magicOffset });
+        const writeStream = fs.createWriteStream(targetPath);
+        readStream.on('error', reject);
+        writeStream.on('error', reject);
+        writeStream.on('finish', resolve);
+        readStream.pipe(writeStream);
+      });
+    } else {
+      moveFileSafely(tempPath, targetPath);
+    }
+
+    let decodedOriginalName = file.originalname;
+    try {
+      const utf8Name = Buffer.from(file.originalname, 'latin1').toString('utf8');
+      if (!utf8Name.includes('\uFFFD')) {
+        decodedOriginalName = utf8Name;
+      }
+    } catch {
+      // keep originalname
+    }
+
+    const rawOriginalTitle = decodedOriginalName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+    const bodyTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const bodyAuthor = typeof req.body?.author === 'string' ? req.body.author.trim() : '';
+    const bodyCategory = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+
+    const doc = createDocument({
+      id,
+      title: (bodyTitle || pdfTitle || rawOriginalTitle || 'Untitled PDF').slice(0, 180),
+      author: (bodyAuthor || pdfAuthor || 'Uploaded Document').slice(0, 120),
+      category: (bodyCategory || 'Uploaded').slice(0, 48),
+      description: `Uploaded PDF · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
+      filename: storedFilename,
+      file_size: cleanSize,
+      page_count: pageCount,
+      source_type: 'uploaded',
+      is_starred: 0,
+    });
+
+    res.status(201).json({ document: doc });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'PDF upload failed.';
+    res.status(500).json({ error: msg });
+  } finally {
+    if (tempPath) removeFileQuietly(tempPath);
+  }
+});
+
+// Import a public PDF from URL (with SSRF validation and disk streaming)
+app.post('/api/documents/import-url', async (req, res) => {
+  const tempPath = getSafeTmpPath(`${crypto.randomUUID()}.urlpart`);
+  try {
+    const urlStr = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!urlStr) {
+      res.status(400).json({ error: 'Please provide a valid PDF URL.' });
+      return;
+    }
+
+    const parsedUrl = await assertSafePublicUrl(urlStr);
+    const response = await fetch(parsedUrl.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(45000),
+      headers: {
+        Accept: 'application/pdf',
+      },
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      res.status(400).json({ error: 'Direct PDF URL required (redirects are disabled).' });
+      return;
+    }
+
+    if (!response.ok || !response.body) {
+      res.status(400).json({ error: `Could not fetch PDF (HTTP ${response.status}).` });
+      return;
+    }
+
+    const contentLength = Number(response.headers.get('content-length') ?? 0);
+    if (contentLength > MAX_URL_PDF_BYTES) {
+      res.status(400).json({ error: 'Remote PDF exceeds 100 MB limit.' });
+      return;
+    }
+
+    let downloadedBytes = 0;
+    const reader = response.body.getReader();
+    const writer = fs.createWriteStream(tempPath);
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        downloadedBytes += value.byteLength;
+        if (downloadedBytes > MAX_URL_PDF_BYTES) {
+          throw new Error('Remote PDF exceeds 100 MB limit.');
+        }
+        writer.write(Buffer.from(value));
+      }
+      await new Promise<void>((resolve, reject) => {
+        writer.on('finish', resolve);
+        writer.on('error', reject);
+        writer.end();
+      });
+    } catch (err) {
+      writer.destroy();
+      throw err;
+    }
+
+    const { isValidPdf, magicOffset, cleanSize, pageCount, pdfTitle } =
+      await extractPdfMetadataFromFile(tempPath);
+    if (!isValidPdf) {
+      res.status(400).json({ error: 'Remote URL did not return a valid PDF file.' });
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const storedFilename = `${id}.pdf`;
+    const targetPath = getSafePdfPath(storedFilename);
+    if (magicOffset > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const rs = fs.createReadStream(tempPath, { start: magicOffset });
+        const ws = fs.createWriteStream(targetPath);
+        rs.on('error', reject);
+        ws.on('error', reject);
+        ws.on('finish', resolve);
+        rs.pipe(ws);
+      });
+    } else {
+      moveFileSafely(tempPath, targetPath);
+    }
+
+    const urlBaseName = path.basename(parsedUrl.pathname).replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+    const customTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+
+    const doc = createDocument({
+      id,
+      title: (customTitle || pdfTitle || urlBaseName || 'Imported PDF').slice(0, 180),
+      author: parsedUrl.hostname,
+      category: 'Open Source',
+      description: `Imported from ${parsedUrl.hostname} · ${pageCount} pages`,
+      filename: storedFilename,
+      file_size: cleanSize,
+      page_count: pageCount,
+      source_type: 'url',
+      source_url: parsedUrl.toString(),
+      is_starred: 0,
+    });
+
+    res.status(201).json({ document: doc });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to import PDF from URL.';
+    res.status(400).json({ error: msg });
+  } finally {
+    removeFileQuietly(tempPath);
+  }
+});
+
+// Update document reading state / star bookmark / preferences
+app.patch('/api/documents/:id', (req, res) => {
+  try {
+    const existing = getDocumentById(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+
+    const body = req.body ?? {};
+    const updates: Parameters<typeof updateDocument>[1] = {};
+
+    if (typeof body.title === 'string' && body.title.trim()) {
+      updates.title = body.title.trim().slice(0, 180);
+    }
+    if (typeof body.is_starred === 'boolean') {
+      updates.is_starred = body.is_starred ? 1 : 0;
+    } else if (body.is_starred === 0 || body.is_starred === 1) {
+      updates.is_starred = body.is_starred;
+    }
+    if (typeof body.page_count === 'number' && Number.isFinite(body.page_count) && body.page_count >= 1) {
+      updates.page_count = Math.round(body.page_count);
+    }
+    const maxPages = updates.page_count ?? existing.page_count;
+    if (typeof body.last_page === 'number' && Number.isFinite(body.last_page)) {
+      updates.last_page = Math.max(1, Math.min(maxPages, Math.round(body.last_page)));
+    }
+    if (typeof body.zoom_level === 'number' && Number.isFinite(body.zoom_level)) {
+      updates.zoom_level = Math.max(0.5, Math.min(2.5, Number(body.zoom_level.toFixed(2))));
+    }
+    if (typeof body.reader_font_size === 'number' && Number.isFinite(body.reader_font_size)) {
+      updates.reader_font_size = Math.max(13, Math.min(30, Math.round(body.reader_font_size)));
+    }
+    if (body.view_mode === 'pdf' || body.view_mode === 'text') {
+      updates.view_mode = body.view_mode;
+    }
+
+    const updated = updateDocument(req.params.id, updates);
+    res.json({ document: updated });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to update document.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Delete an uploaded/imported document
+app.delete('/api/documents/:id', (req, res) => {
+  try {
+    const doc = getDocumentById(req.params.id);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (doc.source_type === 'library') {
+      res.status(400).json({ error: 'Built-in free catalog books cannot be deleted.' });
+      return;
+    }
+    const deleted = deleteDocument(doc.id);
+    if (deleted) {
+      try {
+        const filePath = getSafePdfPath(doc.filename);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      } catch (err) {
+        console.error('Failed to remove PDF file on disk:', err);
+      }
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to delete document.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Create page bookmark
+app.post('/api/documents/:id/bookmarks', (req, res) => {
+  try {
+    const doc = getDocumentById(req.params.id);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+
+    const pageNumber = Number(req.body?.page_number);
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > doc.page_count) {
+      res.status(400).json({ error: `Page number must be between 1 and ${doc.page_count}.` });
+      return;
+    }
+
+    const label =
+      typeof req.body?.label === 'string' && req.body.label.trim()
+        ? req.body.label.trim().slice(0, 140)
+        : `Page ${pageNumber}`;
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+    const allowedColors = ['indigo', 'amber', 'emerald', 'rose'] as const;
+    const color = allowedColors.includes(req.body?.color) ? req.body.color : 'indigo';
+
+    const bookmark = createBookmark({
+      id: crypto.randomUUID(),
+      document_id: doc.id,
+      page_number: pageNumber,
+      label,
+      note,
+      color,
+    });
+
+    res.status(201).json({ bookmark });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to save bookmark.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Update page bookmark
+app.patch('/api/bookmarks/:bookmarkId', (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const updates: Parameters<typeof updateBookmark>[1] = {};
+    if (typeof body.label === 'string' && body.label.trim()) {
+      updates.label = body.label.trim().slice(0, 140);
+    }
+    if (typeof body.note === 'string') {
+      updates.note = body.note.trim().slice(0, 500);
+    }
+    const allowedColors = ['indigo', 'amber', 'emerald', 'rose'] as const;
+    if (allowedColors.includes(body.color)) {
+      updates.color = body.color;
+    }
+
+    const updated = updateBookmark(req.params.bookmarkId, updates);
+    if (!updated) {
+      res.status(404).json({ error: 'Bookmark not found.' });
+      return;
+    }
+    res.json({ bookmark: updated });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to update bookmark.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Delete page bookmark
+app.delete('/api/bookmarks/:bookmarkId', (req, res) => {
+  try {
+    const deleted = deleteBookmark(req.params.bookmarkId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Bookmark not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to delete bookmark.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Create text highlight
+app.post('/api/documents/:id/highlights', (req, res) => {
+  try {
+    const doc = getDocumentById(req.params.id);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+
+    const pageNumber = Number(req.body?.page_number);
+    if (!Number.isInteger(pageNumber) || pageNumber < 1) {
+      res.status(400).json({ error: 'Invalid page number.' });
+      return;
+    }
+
+    const selectedText =
+      typeof req.body?.selected_text === 'string' ? req.body.selected_text.trim().slice(0, 2000) : '';
+    if (!selectedText) {
+      res.status(400).json({ error: 'Selected text is required.' });
+      return;
+    }
+
+    const rawColor = typeof req.body?.color === 'string' ? req.body.color.trim() : '';
+    const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '#FDE047';
+    const styleType = req.body?.style_type === 'text' ? 'text' : 'highlight';
+
+    const rects = Array.isArray(req.body?.rects) ? req.body.rects.slice(0, 120) : [];
+    const safeRects = rects
+      .filter(
+        (r: unknown): r is { x: number; y: number; w: number; h: number } =>
+          typeof r === 'object' &&
+          r !== null &&
+          typeof (r as { x: unknown }).x === 'number' &&
+          typeof (r as { y: unknown }).y === 'number' &&
+          typeof (r as { w: unknown }).w === 'number' &&
+          typeof (r as { h: unknown }).h === 'number'
+      )
+      .map((r: { x: number; y: number; w: number; h: number }) => ({
+        x: Math.max(0, Math.min(1, Number(r.x.toFixed(5)))),
+        y: Math.max(0, Math.min(1, Number(r.y.toFixed(5)))),
+        w: Math.max(0, Math.min(1, Number(r.w.toFixed(5)))),
+        h: Math.max(0, Math.min(1, Number(r.h.toFixed(5)))),
+      }));
+
+    const highlight = createHighlight({
+      id: crypto.randomUUID(),
+      document_id: doc.id,
+      page_number: pageNumber,
+      selected_text: selectedText,
+      color,
+      style_type: styleType,
+      rects_json: JSON.stringify(safeRects),
+    });
+
+    res.status(201).json({ highlight });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to save highlight.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Update highlight color or style_type
+app.patch('/api/highlights/:highlightId', (req, res) => {
+  try {
+    const updates: { color?: string; style_type?: 'highlight' | 'text' } = {};
+    if (req.body?.color !== undefined) {
+      const rawColor = typeof req.body.color === 'string' ? req.body.color.trim() : '';
+      if (!/^#[0-9a-fA-F]{6}$/.test(rawColor)) {
+        res.status(400).json({ error: 'Invalid highlight color.' });
+        return;
+      }
+      updates.color = rawColor;
+    }
+    if (req.body?.style_type !== undefined) {
+      if (req.body.style_type !== 'highlight' && req.body.style_type !== 'text') {
+        res.status(400).json({ error: 'Invalid highlight style.' });
+        return;
+      }
+      updates.style_type = req.body.style_type;
+    }
+    if (!updates.color && !updates.style_type) {
+      res.status(400).json({ error: 'No highlight updates provided.' });
+      return;
+    }
+
+    const updated = updateHighlight(req.params.highlightId, updates);
+    if (!updated) {
+      res.status(404).json({ error: 'Highlight not found.' });
+      return;
+    }
+    res.json({ highlight: updated });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to update highlight.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Delete highlight
+app.delete('/api/highlights/:highlightId', (req, res) => {
+  try {
+    const deleted = deleteHighlight(req.params.highlightId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Highlight not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to delete highlight.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// AI Summarize & Smart Bookmark Generator
+app.post('/api/ai/summarize', async (req, res) => {
+  try {
+    const documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : '';
+    const extractedText = typeof req.body?.extractedText === 'string' ? req.body.extractedText : '';
+    const language = req.body?.language === 'bn' ? 'Bengali' : 'English';
+
+    const doc = getDocumentById(documentId);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+
+    if (!extractedText.trim()) {
+      res.status(400).json({ error: 'No readable text found in this PDF to summarize.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    const clippedText = extractedText.slice(0, 48000);
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Analyze this PDF document titled "${doc.title}" (${doc.page_count} pages). Respond in ${language}.\n\nDocument text with [Page N] markers:\n${clippedText}`,
+      config: {
+        systemInstruction:
+          'You are a precise academic & technical reading assistant. Summarize clearly, extract concrete takeaways, and identify the most valuable page numbers to bookmark.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: {
+              type: Type.STRING,
+              description: 'A clear 2-3 sentence executive summary of the PDF.',
+            },
+            keyTakeaways: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: '3 to 5 concise, high-signal takeaways from the document.',
+            },
+            suggestedBookmarks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  page: { type: Type.INTEGER },
+                  title: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                },
+                required: ['page', 'title', 'reason'],
+              },
+              description: '2 to 4 key pages worth bookmarking with short titles.',
+            },
+            readingTimeMinutes: {
+              type: Type.INTEGER,
+              description: 'Estimated reading time in minutes.',
+            },
+          },
+          required: ['summary', 'keyTakeaways', 'suggestedBookmarks', 'readingTimeMinutes'],
+        },
+      },
+    });
+
+    const jsonText = (response.text ?? '').trim();
+    if (!jsonText) {
+      res.status(502).json({ error: 'AI returned an empty response.' });
+      return;
+    }
+
+    const parsed = JSON.parse(jsonText);
+    updateDocument(doc.id, { ai_summary: JSON.stringify(parsed) });
+    res.json({ analysis: parsed });
+  } catch (error) {
+    console.error('AI summarize failed:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to analyze PDF with AI.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// AI Chat grounded in PDF pages
+app.post('/api/ai/chat', async (req, res) => {
+  try {
+    const documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : '';
+    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+    const extractedText = typeof req.body?.extractedText === 'string' ? req.body.extractedText : '';
+    const currentPage = Number(req.body?.currentPage) || 1;
+    const language = req.body?.language === 'bn' ? 'Bengali (with natural technical terms where helpful)' : 'the same language as the user question';
+
+    const doc = getDocumentById(documentId);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!question) {
+      res.status(400).json({ error: 'Please enter a question.' });
+      return;
+    }
+
+    const userMsg = addAiMessage({
+      id: crypto.randomUUID(),
+      document_id: doc.id,
+      role: 'user',
+      content: question.slice(0, 1500),
+    });
+
+    const ai = createGeminiClient();
+    const clippedText = extractedText.slice(0, 48000);
+    const history = listAiMessages(doc.id).slice(-8);
+    const historyBlock = history
+      .slice(0, -1)
+      .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+      .join('\n');
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Document: "${doc.title}" (Total pages: ${doc.page_count}, Reader currently on Page ${currentPage}).
+\nExtracted PDF Content:\n${clippedText || '(No text layer extracted)'}
+\nRecent conversation:\n${historyBlock || '(None)'}
+\nCurrent Question: ${question}`,
+      config: {
+        systemInstruction: `You are an expert reading companion embedded inside a PDF reader. Answer the user's question accurately using the provided PDF text. Cite specific page numbers in brackets like [Page 3] whenever referencing facts from the document. Respond in ${language}. Keep answers crisp, structured, and helpful.`,
+      },
+    });
+
+    const answerText = (response.text ?? '').trim() || 'I could not generate a response from this PDF.';
+    const assistantMsg = addAiMessage({
+      id: crypto.randomUUID(),
+      document_id: doc.id,
+      role: 'assistant',
+      content: answerText,
+    });
+
+    res.json({ userMessage: userMsg, assistantMessage: assistantMsg });
+  } catch (error) {
+    console.error('AI chat failed:', error);
+    const msg = error instanceof Error ? error.message : 'AI assistant request failed.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Clear AI chat history
+app.delete('/api/documents/:id/ai-messages', (req, res) => {
+  try {
+    clearAiMessages(req.params.id);
+    res.json({ ok: true });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to clear chat history.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Image-to-Book: Initialize multi-image document session
+app.post('/api/documents/images/init', (req, res) => {
+  try {
+    cleanupStaleUploads();
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const author = typeof req.body?.author === 'string' ? req.body.author.trim() : '';
+    const pageCount = Number(req.body?.pageCount);
+
+    if (!title) {
+      res.status(400).json({ error: 'Book name is required.' });
+      return;
+    }
+    if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > 80) {
+      res.status(400).json({ error: 'Please select between 1 and 80 images.' });
+      return;
+    }
+
+    const sessionId = crypto.randomUUID();
+    const metaPath = getSafeTmpPath(`img-${sessionId}.json`);
+    fs.writeFileSync(
+      metaPath,
+      JSON.stringify({
+        sessionId,
+        title: title.slice(0, 180),
+        author: (author || 'Image Document').slice(0, 120),
+        pageCount,
+        receivedIndices: [],
+        createdAt: Date.now(),
+      })
+    );
+    res.status(201).json({ sessionId });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Could not initialize image document.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Image-to-Book: Upload single page image (PNG or JPEG, kept under proxy limit)
+app.post(
+  '/api/documents/images/:sessionId/page',
+  express.raw({ type: ['image/png', 'image/jpeg', 'application/octet-stream'], limit: '8mb' }),
+  (req, res) => {
+    const { sessionId } = req.params;
+    if (!isValidUuid(sessionId)) {
+      res.status(400).json({ error: 'Invalid session ID.' });
+      return;
+    }
+    const metaPath = getSafeTmpPath(`img-${sessionId}.json`);
+    if (!fs.existsSync(metaPath)) {
+      res.status(404).json({ error: 'Image upload session not found or expired.' });
+      return;
+    }
+
+    try {
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+        sessionId: string;
+        title: string;
+        author: string;
+        pageCount: number;
+        receivedIndices: number[];
+      };
+      const index = Number(req.query.index);
+      if (!Number.isInteger(index) || index < 0 || index >= meta.pageCount) {
+        res.status(400).json({ error: 'Invalid page index.' });
+        return;
+      }
+
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length < 12) {
+        res.status(400).json({ error: 'Empty or invalid image payload.' });
+        return;
+      }
+
+      const isPng =
+        buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const isJpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      if (!isPng && !isJpg) {
+        res.status(400).json({ error: 'Only PNG and JPEG image data are supported.' });
+        return;
+      }
+
+      const ext = isPng ? 'png' : 'jpg';
+      const imgPath = getSafeTmpPath(`img-${sessionId}-${index}.${ext}`);
+      fs.writeFileSync(imgPath, buf);
+
+      if (!meta.receivedIndices.includes(index)) {
+        meta.receivedIndices.push(index);
+        fs.writeFileSync(metaPath, JSON.stringify(meta));
+      }
+
+      res.json({ ok: true, index });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to store image page.';
+      res.status(500).json({ error: msg });
+    }
+  }
+);
+
+// Image-to-Book: Assemble page images into a multi-page PDF book
+app.post('/api/documents/images/:sessionId/complete', async (req, res) => {
+  const { sessionId } = req.params;
+  if (!isValidUuid(sessionId)) {
+    res.status(400).json({ error: 'Invalid session ID.' });
+    return;
+  }
+  const metaPath = getSafeTmpPath(`img-${sessionId}.json`);
+  if (!fs.existsSync(metaPath)) {
+    res.status(404).json({ error: 'Image upload session not found or expired.' });
+    return;
+  }
+
+  const tempImages: string[] = [];
+  try {
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
+      sessionId: string;
+      title: string;
+      author: string;
+      pageCount: number;
+    };
+
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.setTitle(meta.title);
+    pdfDoc.setAuthor(meta.author);
+
+    for (let i = 0; i < meta.pageCount; i++) {
+      const pngPath = getSafeTmpPath(`img-${sessionId}-${i}.png`);
+      const jpgPath = getSafeTmpPath(`img-${sessionId}-${i}.jpg`);
+      let embedded;
+      if (fs.existsSync(pngPath)) {
+        tempImages.push(pngPath);
+        embedded = await pdfDoc.embedPng(fs.readFileSync(pngPath));
+      } else if (fs.existsSync(jpgPath)) {
+        tempImages.push(jpgPath);
+        embedded = await pdfDoc.embedJpg(fs.readFileSync(jpgPath));
+      } else {
+        res.status(400).json({ error: `Missing image for page ${i + 1}.` });
+        return;
+      }
+
+      const maxWidth = 595.28;
+      const scale = embedded.width > maxWidth ? maxWidth / embedded.width : 1;
+      const pageW = Math.max(200, embedded.width * scale);
+      const pageH = Math.max(200, embedded.height * scale);
+      const page = pdfDoc.addPage([pageW, pageH]);
+      page.drawImage(embedded, {
+        x: 0,
+        y: 0,
+        width: pageW,
+        height: pageH,
+      });
+    }
+
+    const pdfBytes = await pdfDoc.save();
+    const id = crypto.randomUUID();
+    const storedFilename = `${id}.pdf`;
+    const targetPath = getSafePdfPath(storedFilename);
+    fs.writeFileSync(targetPath, pdfBytes);
+
+    const doc = createDocument({
+      id,
+      title: meta.title,
+      author: meta.author,
+      category: 'Uploaded',
+      description: `Photo Document · ${meta.pageCount} ${meta.pageCount === 1 ? 'page' : 'pages'}`,
+      filename: storedFilename,
+      file_size: pdfBytes.byteLength,
+      page_count: meta.pageCount,
+      source_type: 'uploaded',
+      is_starred: 0,
+    });
+
+    res.status(201).json({ document: doc });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to build document from images.';
+    res.status(500).json({ error: msg });
+  } finally {
+    removeFileQuietly(metaPath);
+    for (const p of tempImages) removeFileQuietly(p);
+  }
+});
+
+// Image-to-Book: Cancel/cleanup session
+app.delete('/api/documents/images/:sessionId', (req, res) => {
+  const { sessionId } = req.params;
+  if (!isValidUuid(sessionId)) {
+    res.status(400).json({ error: 'Invalid session ID.' });
+    return;
+  }
+  removeFileQuietly(getSafeTmpPath(`img-${sessionId}.json`));
+  try {
+    for (const entry of fs.readdirSync(TMP_UPLOAD_DIR)) {
+      if (entry.startsWith(`img-${sessionId}-`)) {
+        removeFileQuietly(getSafeTmpPath(entry));
+      }
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+  res.json({ ok: true });
+});
+
+// AI OCR page text extraction for scanned/image PDFs (persists to page_ocr)
+app.post('/api/ai/ocr-page', async (req, res) => {
+  try {
+    const documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : '';
+    const pageNumber = Number(req.body?.pageNumber);
+    const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl : '';
+    const doc = getDocumentById(documentId);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+
+    const match = imageDataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match || match[2].length > 4_000_000) {
+      res.status(400).json({ error: 'Invalid or oversized page image.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [
+        { inlineData: { mimeType: match[1], data: match[2] } },
+        {
+          text: 'Transcribe all readable text from this document page cleanly as paragraphs separated by blank lines. Preserve Bengali and English words accurately. Output only the extracted text without commentary.',
+        },
+      ],
+    });
+
+    const text = (response.text ?? '').trim();
+    const paragraphs = text
+      .split(/\n{2,}/)
+      .map((p) => p.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const rawText = paragraphs.join('\n\n');
+
+    if (Number.isInteger(pageNumber) && pageNumber >= 1 && pageNumber <= doc.page_count) {
+      upsertPageOcr({
+        document_id: doc.id,
+        page_number: pageNumber,
+        paragraphs_json: JSON.stringify(paragraphs),
+        raw_text: rawText,
+      });
+    }
+
+    res.json({ paragraphs, rawText });
+  } catch (error) {
+    console.error('AI OCR failed:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to extract text from page.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Multer / payload error handler
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof multer.MulterError) {
+    res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'PDF file exceeds 250 MB limit.' : err.message });
+    return;
+  }
+  if (err instanceof Error) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+  next(err);
+});
+
+async function startServer() {
+  await ensureSeedLibrary();
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`OpenFolio server running at http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start OpenFolio server:', err);
+  process.exit(1);
+});
