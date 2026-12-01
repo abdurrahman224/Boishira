@@ -19,6 +19,8 @@ db.exec(`
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'author', 'admin')),
+    education_board TEXT NOT NULL DEFAULT '',
+    institution_type TEXT NOT NULL DEFAULT '',
     polytechnic TEXT NOT NULL DEFAULT '',
     department TEXT NOT NULL DEFAULT '',
     semester TEXT NOT NULL DEFAULT '',
@@ -56,6 +58,8 @@ db.exec(`
     visibility TEXT NOT NULL DEFAULT 'public',
     approval_status TEXT NOT NULL DEFAULT 'approved',
     rejection_reason TEXT NOT NULL DEFAULT '',
+    education_board TEXT NOT NULL DEFAULT '',
+    institution_type TEXT NOT NULL DEFAULT '',
     polytechnic TEXT NOT NULL DEFAULT '',
     department TEXT NOT NULL DEFAULT '',
     semester TEXT NOT NULL DEFAULT '',
@@ -144,6 +148,18 @@ try {
     db.exec("ALTER TABLE highlights ADD COLUMN style_type TEXT NOT NULL DEFAULT 'highlight'");
   }
 
+  const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  const existingUserCols = new Set(userCols.map((c) => c.name));
+  const userMigrations: Array<[string, string]> = [
+    ['education_board', "ALTER TABLE users ADD COLUMN education_board TEXT NOT NULL DEFAULT ''"],
+    ['institution_type', "ALTER TABLE users ADD COLUMN institution_type TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [colName, sql] of userMigrations) {
+    if (!existingUserCols.has(colName)) {
+      db.exec(sql);
+    }
+  }
+
   const docCols = db.prepare('PRAGMA table_info(documents)').all() as Array<{ name: string }>;
   const existingDocCols = new Set(docCols.map((c) => c.name));
   const docMigrations: Array<[string, string]> = [
@@ -152,6 +168,8 @@ try {
     ['visibility', "ALTER TABLE documents ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'"],
     ['approval_status', "ALTER TABLE documents ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'"],
     ['rejection_reason', "ALTER TABLE documents ADD COLUMN rejection_reason TEXT NOT NULL DEFAULT ''"],
+    ['education_board', "ALTER TABLE documents ADD COLUMN education_board TEXT NOT NULL DEFAULT ''"],
+    ['institution_type', "ALTER TABLE documents ADD COLUMN institution_type TEXT NOT NULL DEFAULT ''"],
     ['polytechnic', "ALTER TABLE documents ADD COLUMN polytechnic TEXT NOT NULL DEFAULT ''"],
     ['department', "ALTER TABLE documents ADD COLUMN department TEXT NOT NULL DEFAULT ''"],
     ['semester', "ALTER TABLE documents ADD COLUMN semester TEXT NOT NULL DEFAULT ''"],
@@ -196,6 +214,8 @@ export interface UserRow {
   email: string;
   password_hash: string;
   role: UserRole;
+  education_board: string;
+  institution_type: string;
   polytechnic: string;
   department: string;
   semester: string;
@@ -229,6 +249,8 @@ export interface DocumentRow {
   visibility: DocumentVisibility;
   approval_status: ApprovalStatus;
   rejection_reason: string;
+  education_board: string;
+  institution_type: string;
   polytechnic: string;
   department: string;
   semester: string;
@@ -322,6 +344,8 @@ export function createUserAccount(input: {
   email: string;
   password_hash: string;
   role: UserRole;
+  education_board?: string;
+  institution_type?: string;
   polytechnic?: string;
   department?: string;
   semester?: string;
@@ -332,15 +356,17 @@ export function createUserAccount(input: {
   db.prepare(`
     INSERT INTO users (
       id, name, email, password_hash, role,
-      polytechnic, department, semester, batch, bio,
+      education_board, institution_type, polytechnic, department, semester, batch, bio,
       created_at, last_active_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     input.id,
     input.name.trim(),
     input.email.trim().toLowerCase(),
     input.password_hash,
     input.role,
+    input.education_board ?? '',
+    input.institution_type ?? '',
     input.polytechnic ?? '',
     input.department ?? '',
     input.semester ?? '',
@@ -356,6 +382,8 @@ export function updateUserProfile(
   id: string,
   updates: {
     name?: string;
+    education_board?: string;
+    institution_type?: string;
     polytechnic?: string;
     department?: string;
     semester?: string;
@@ -368,10 +396,12 @@ export function updateUserProfile(
   const now = new Date().toISOString();
   db.prepare(`
     UPDATE users
-    SET name = ?, polytechnic = ?, department = ?, semester = ?, batch = ?, bio = ?, last_active_at = ?
+    SET name = ?, education_board = ?, institution_type = ?, polytechnic = ?, department = ?, semester = ?, batch = ?, bio = ?, last_active_at = ?
     WHERE id = ?
   `).run(
     updates.name?.trim() || existing.name,
+    updates.education_board !== undefined ? updates.education_board.trim() : existing.education_board,
+    updates.institution_type !== undefined ? updates.institution_type.trim() : existing.institution_type,
     updates.polytechnic !== undefined ? updates.polytechnic.trim() : existing.polytechnic,
     updates.department !== undefined ? updates.department.trim() : existing.department,
     updates.semester !== undefined ? updates.semester.trim() : existing.semester,
@@ -514,6 +544,8 @@ export function createDocument(input: {
   visibility?: DocumentVisibility;
   approval_status?: ApprovalStatus;
   rejection_reason?: string;
+  education_board?: string;
+  institution_type?: string;
   polytechnic?: string;
   department?: string;
   semester?: string;
@@ -527,9 +559,10 @@ export function createDocument(input: {
         file_size, page_count, source_type, source_url, is_starred,
         last_page, zoom_level, reader_font_size, view_mode,
         ai_summary, owner_id, owner_role, visibility, approval_status,
-        rejection_reason, polytechnic, department, semester, batch,
+        rejection_reason, education_board, institution_type,
+        polytechnic, department, semester, batch,
         created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1.15, 17, 'pdf', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1.15, 17, 'pdf', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       input.id,
@@ -548,6 +581,8 @@ export function createDocument(input: {
       input.visibility ?? 'public',
       input.approval_status ?? 'approved',
       input.rejection_reason ?? '',
+      input.education_board ?? '',
+      input.institution_type ?? '',
       input.polytechnic ?? '',
       input.department ?? '',
       input.semester ?? '',
@@ -578,6 +613,8 @@ export function updateDocument(
     visibility?: DocumentVisibility;
     approval_status?: ApprovalStatus;
     rejection_reason?: string;
+    education_board?: string;
+    institution_type?: string;
     polytechnic?: string;
     department?: string;
     semester?: string;
@@ -602,6 +639,8 @@ export function updateDocument(
     const nextApproval = updates.approval_status ?? existing.approval_status;
     const nextRejection =
       updates.rejection_reason !== undefined ? updates.rejection_reason : existing.rejection_reason;
+    const nextBoard = updates.education_board !== undefined ? updates.education_board : existing.education_board;
+    const nextInstType = updates.institution_type !== undefined ? updates.institution_type : existing.institution_type;
     const nextPolytechnic = updates.polytechnic !== undefined ? updates.polytechnic : existing.polytechnic;
     const nextDepartment = updates.department !== undefined ? updates.department : existing.department;
     const nextSemester = updates.semester !== undefined ? updates.semester : existing.semester;
@@ -624,6 +663,8 @@ export function updateDocument(
         visibility = ?,
         approval_status = ?,
         rejection_reason = ?,
+        education_board = ?,
+        institution_type = ?,
         polytechnic = ?,
         department = ?,
         semester = ?,
@@ -645,6 +686,8 @@ export function updateDocument(
       nextVisibility,
       nextApproval,
       nextRejection,
+      nextBoard,
+      nextInstType,
       nextPolytechnic,
       nextDepartment,
       nextSemester,
@@ -787,6 +830,8 @@ export function getAuthorDashboardData(authorId: string) {
         dr.document_id,
         d.title AS document_title,
         COALESCE(u.name, 'Guest Reader') AS reader_name,
+        COALESCE(u.education_board, '') AS education_board,
+        COALESCE(u.institution_type, '') AS institution_type,
         COALESCE(u.polytechnic, '') AS polytechnic,
         COALESCE(u.semester, '') AS semester,
         dr.last_page,
@@ -804,6 +849,8 @@ export function getAuthorDashboardData(authorId: string) {
     document_id: string;
     document_title: string;
     reader_name: string;
+    education_board: string;
+    institution_type: string;
     polytechnic: string;
     semester: string;
     last_page: number;
@@ -854,6 +901,8 @@ export function getAdminDashboardData() {
         u.name,
         u.email,
         u.role,
+        u.education_board,
+        u.institution_type,
         u.polytechnic,
         u.department,
         u.semester,
@@ -928,6 +977,7 @@ export function getAdminDashboardData() {
         d.title AS document_title,
         COALESCE(u.name, 'Guest Reader') AS reader_name,
         COALESCE(u.role, 'guest') AS reader_role,
+        COALESCE(u.education_board, '') AS education_board,
         COALESCE(u.polytechnic, '') AS polytechnic,
         COALESCE(u.semester, '') AS semester,
         dr.last_page,
