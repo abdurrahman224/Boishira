@@ -35,6 +35,7 @@ import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/types/src/display/api';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { COPY } from '../i18n';
+import { apiFetchJson, parseSafeJson } from '../utils/api';
 import type {
   AiAnalysisResult,
   AiMessageRecord,
@@ -967,11 +968,12 @@ export function PdfReaderView({
             rects,
           }),
         });
-        if (!res.ok) return;
-        const data = (await res.json()) as { highlight: HighlightRecord };
-        setHighlights((prev) => prev.map((h) => (h.id === tempId ? data.highlight : h)));
+        const parsed = await parseSafeJson<{ highlight?: HighlightRecord }>(res);
+        if (!res.ok || !parsed.data?.highlight) return;
+        const savedHighlight = parsed.data.highlight;
+        setHighlights((prev) => prev.map((h) => (h.id === tempId ? savedHighlight : h)));
         setActiveHighlightBar((prev) =>
-          prev && prev.highlightId === tempId ? { ...prev, highlightId: data.highlight.id } : prev
+          prev && prev.highlightId === tempId ? { ...prev, highlightId: savedHighlight.id } : prev
         );
       } catch {
         // keep local highlight if offline
@@ -1158,10 +1160,11 @@ export function PdfReaderView({
           color: 'amber',
         }),
       });
-      if (!res.ok) return;
-      const data = (await res.json()) as { bookmark: BookmarkRecord };
+      const parsed = await parseSafeJson<{ bookmark?: BookmarkRecord }>(res);
+      if (!res.ok || !parsed.data?.bookmark) return;
+      const savedBookmark = parsed.data.bookmark;
       setBookmarks((prev) =>
-        [...prev, data.bookmark].sort((a, b) => a.page_number - b.page_number)
+        [...prev, savedBookmark].sort((a, b) => a.page_number - b.page_number)
       );
     },
     [bookmarks, currentPage, doc.id]
@@ -1267,12 +1270,12 @@ export function PdfReaderView({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ documentId: doc.id, pageNumber: targetPage, imageDataUrl }),
         });
-        if (!res.ok) return null;
-        const data = (await res.json()) as { paragraphs: string[]; rawText: string };
+        const parsed = await parseSafeJson<{ paragraphs?: string[]; rawText?: string }>(res);
+        if (!res.ok || !parsed.data) return null;
         const result: ExtractedPageText = {
           pageNumber: targetPage,
-          paragraphs: data.paragraphs,
-          rawText: data.rawText,
+          paragraphs: parsed.data.paragraphs ?? [],
+          rawText: parsed.data.rawText ?? '',
         };
         setExtractedPages((prev) => {
           const rest = prev.filter((p) => p.pageNumber !== targetPage);
@@ -1330,27 +1333,31 @@ export function PdfReaderView({
     color: BookmarkColor;
   }) => {
     if (editingBookmark) {
-      const res = await fetch(`/api/bookmarks/${editingBookmark.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error('Failed to update bookmark');
-      const data = (await res.json()) as { bookmark: BookmarkRecord };
-      setBookmarks((prev) => prev.map((b) => (b.id === data.bookmark.id ? data.bookmark : b)));
+      const data = await apiFetchJson<{ bookmark?: BookmarkRecord; error?: string }>(
+        `/api/bookmarks/${editingBookmark.id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      if (!data.bookmark) throw new Error('Failed to update bookmark');
+      setBookmarks((prev) => prev.map((b) => (b.id === data.bookmark!.id ? data.bookmark! : b)));
     } else {
-      const res = await fetch(`/api/documents/${doc.id}/bookmarks`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          page_number: currentPage,
-          ...payload,
-        }),
-      });
-      if (!res.ok) throw new Error('Failed to save bookmark');
-      const data = (await res.json()) as { bookmark: BookmarkRecord };
+      const data = await apiFetchJson<{ bookmark?: BookmarkRecord; error?: string }>(
+        `/api/documents/${doc.id}/bookmarks`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            page_number: currentPage,
+            ...payload,
+          }),
+        }
+      );
+      if (!data.bookmark) throw new Error('Failed to save bookmark');
       setBookmarks((prev) =>
-        [...prev, data.bookmark].sort((a, b) => a.page_number - b.page_number)
+        [...prev, data.bookmark!].sort((a, b) => a.page_number - b.page_number)
       );
     }
   };
@@ -1367,10 +1374,11 @@ export function PdfReaderView({
         color: 'emerald',
       }),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { bookmark: BookmarkRecord };
+    const parsed = await parseSafeJson<{ bookmark?: BookmarkRecord }>(res);
+    if (res.ok && parsed.data?.bookmark) {
+      const savedBookmark = parsed.data.bookmark;
       setBookmarks((prev) =>
-        [...prev, data.bookmark].sort((a, b) => a.page_number - b.page_number)
+        [...prev, savedBookmark].sort((a, b) => a.page_number - b.page_number)
       );
     }
   };
@@ -1386,20 +1394,22 @@ export function PdfReaderView({
     setAiError('');
     setAiAnalyzing(true);
     try {
-      const res = await fetch('/api/ai/summarize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          documentId: doc.id,
-          extractedText: fullDocumentText,
-          language: lang,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await apiFetchJson<{ analysis?: AiAnalysisResult; error?: string }>(
+        '/api/ai/summarize',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            documentId: doc.id,
+            extractedText: fullDocumentText,
+            language: lang,
+          }),
+        }
+      );
+      if (!data.analysis) {
         throw new Error(data.error || 'AI analysis failed.');
       }
-      setAiAnalysis(data.analysis as AiAnalysisResult);
+      setAiAnalysis(data.analysis);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI analysis failed.');
     } finally {
@@ -1415,7 +1425,11 @@ export function PdfReaderView({
     setAiError('');
     setAskingAi(true);
     try {
-      const res = await fetch('/api/ai/chat', {
+      const data = await apiFetchJson<{
+        userMessage?: AiMessageRecord;
+        assistantMessage?: AiMessageRecord;
+        error?: string;
+      }>('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1426,15 +1440,10 @@ export function PdfReaderView({
           language: lang,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      if (!data.userMessage || !data.assistantMessage) {
         throw new Error(data.error || 'AI request failed.');
       }
-      setMessages((prev) => [
-        ...prev,
-        data.userMessage as AiMessageRecord,
-        data.assistantMessage as AiMessageRecord,
-      ]);
+      setMessages((prev) => [...prev, data.userMessage!, data.assistantMessage!]);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'AI chat failed.');
     } finally {

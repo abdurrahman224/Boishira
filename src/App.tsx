@@ -5,6 +5,7 @@ import { PdfReaderView } from './components/PdfReaderView';
 import { ImportUrlModal } from './components/ImportUrlModal';
 import { ImageBookModal } from './components/ImageBookModal';
 import { UploadProgressModal } from './components/UploadProgressModal';
+import { apiFetchJson, parseSafeJson } from './utils/api';
 import type {
   AiMessageRecord,
   BookmarkRecord,
@@ -70,9 +71,10 @@ export default function App() {
         params.set('category', selectedCategory);
       }
 
-      const res = await fetch(`/api/documents?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load PDFs.');
+      const qs = params.toString();
+      const data = await apiFetchJson<{ documents?: PdfDocumentRecord[]; error?: string }>(
+        qs ? `/api/documents?${qs}` : '/api/documents'
+      );
       let list = (data.documents ?? []) as PdfDocumentRecord[];
       if (activeNav === 'catalog' || selectedCategory === 'Free') {
         list = list.filter((d) => d.source_type === 'library');
@@ -106,28 +108,24 @@ export default function App() {
   const handleOpenDocument = async (doc: PdfDocumentRecord) => {
     setBannerError('');
     try {
-      const res = await fetch(`/api/documents/${doc.id}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to open document.');
+      const data = await apiFetchJson<{
+        document?: PdfDocumentRecord;
+        bookmarks?: BookmarkRecord[];
+        messages?: AiMessageRecord[];
+        highlights?: HighlightRecord[];
+        ocrPages?: ExtractedPageText[];
+        error?: string;
+      }>(`/api/documents/${doc.id}`);
+      if (!data.document) throw new Error('Failed to open document.');
       setActiveReaderData({
-        document: data.document as PdfDocumentRecord,
-        bookmarks: (data.bookmarks ?? []) as BookmarkRecord[],
-        messages: (data.messages ?? []) as AiMessageRecord[],
-        highlights: (data.highlights ?? []) as HighlightRecord[],
-        ocrPages: (data.ocrPages ?? []) as ExtractedPageText[],
+        document: data.document,
+        bookmarks: data.bookmarks ?? [],
+        messages: data.messages ?? [],
+        highlights: data.highlights ?? [],
+        ocrPages: data.ocrPages ?? [],
       });
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Unable to open PDF.');
-    }
-  };
-
-  const parseSafeJson = async <T,>(res: Response): Promise<{ ok: boolean; data: T | null; rawText: string }> => {
-    const rawText = await res.text();
-    if (!rawText) return { ok: res.ok, data: null, rawText: '' };
-    try {
-      return { ok: res.ok, data: JSON.parse(rawText) as T, rawText };
-    } catch {
-      return { ok: res.ok, data: null, rawText };
     }
   };
 
@@ -156,7 +154,11 @@ export default function App() {
     let activeUploadId: string | null = null;
 
     try {
-      const initRes = await fetch('/api/documents/upload/init', {
+      const initData = await apiFetchJson<{
+        uploadId?: string;
+        chunkSize?: number;
+        error?: string;
+      }>('/api/documents/upload/init', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -165,24 +167,19 @@ export default function App() {
           fileSize: file.size,
         }),
       });
-      const initParsed = await parseSafeJson<{
-        uploadId?: string;
-        chunkSize?: number;
-        error?: string;
-      }>(initRes);
 
-      if (!initRes.ok || !initParsed.data?.uploadId) {
+      if (!initData.uploadId) {
         throw new Error(
-          initParsed.data?.error ||
+          initData.error ||
             (lang === 'bn'
-              ? `আপলোড শুরু করা যায়নি (HTTP ${initRes.status})।`
-              : `Could not start upload (HTTP ${initRes.status}).`)
+              ? 'আপলোড শুরু করা যায়নি।'
+              : 'Could not start upload.')
         );
       }
 
-      const uploadId = initParsed.data.uploadId;
+      const uploadId = initData.uploadId;
       activeUploadId = uploadId;
-      const chunkSize = Math.max(256 * 1024, Math.min(1024 * 1024, initParsed.data.chunkSize ?? 1024 * 1024));
+      const chunkSize = Math.max(256 * 1024, Math.min(1024 * 1024, initData.chunkSize ?? 1024 * 1024));
 
       let offset = 0;
       while (offset < file.size) {
@@ -305,11 +302,12 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
       });
-      if (!res.ok) return;
-      const data = (await res.json()) as { document: PdfDocumentRecord };
-      setDocuments((prev) => prev.map((d) => (d.id === id ? data.document : d)));
+      const parsed = await parseSafeJson<{ document?: PdfDocumentRecord }>(res);
+      if (!res.ok || !parsed.data?.document) return;
+      const updatedDoc = parsed.data.document;
+      setDocuments((prev) => prev.map((d) => (d.id === id ? updatedDoc : d)));
       setActiveReaderData((prev) =>
-        prev && prev.document.id === id ? { ...prev, document: data.document } : prev
+        prev && prev.document.id === id ? { ...prev, document: updatedDoc } : prev
       );
     },
     []

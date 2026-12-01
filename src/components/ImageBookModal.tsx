@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { COPY } from '../i18n';
+import { apiFetchJson } from '../utils/api';
 import type { LangCode, PdfDocumentRecord } from '../types';
 
 interface ImageBookModalProps {
@@ -173,16 +174,18 @@ export function ImageBookModal({
 
     try {
       setStatusText(t.creatingBook);
-      const initRes = await fetch('/api/documents/images/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: trimmedTitle,
-          pageCount: items.length,
-        }),
-      });
-      const initData = (await initRes.json()) as { sessionId?: string; error?: string };
-      if (!initRes.ok || !initData.sessionId) {
+      const initData = await apiFetchJson<{ sessionId?: string; error?: string }>(
+        '/api/documents/images/init',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: trimmedTitle,
+            pageCount: items.length,
+          }),
+        }
+      );
+      if (!initData.sessionId) {
         throw new Error(initData.error || 'Could not initialize image document.');
       }
       sessionId = initData.sessionId;
@@ -197,26 +200,27 @@ export function ImageBookModal({
         const prepared = await prepareImageForUpload(items[i].file);
         preparedDataUrls.push(prepared.dataUrl);
 
-        const pageRes = await fetch(`/api/documents/images/${sessionId}/page?index=${i}`, {
-          method: 'POST',
-          headers: { 'Content-Type': prepared.mime },
-          body: prepared.blob,
-        });
-        const pageData = (await pageRes.json()) as { ok?: boolean; error?: string };
-        if (!pageRes.ok || !pageData.ok) {
+        const pageData = await apiFetchJson<{ ok?: boolean; error?: string }>(
+          `/api/documents/images/${sessionId}/page?index=${i}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': prepared.mime },
+            body: prepared.blob,
+          }
+        );
+        if (!pageData.ok) {
           throw new Error(pageData.error || `Failed to upload image ${i + 1}.`);
         }
       }
 
       setStatusText(t.creatingBook);
-      const completeRes = await fetch(`/api/documents/images/${sessionId}/complete`, {
-        method: 'POST',
-      });
-      const completeData = (await completeRes.json()) as {
+      const completeData = await apiFetchJson<{
         document?: PdfDocumentRecord;
         error?: string;
-      };
-      if (!completeRes.ok || !completeData.document) {
+      }>(`/api/documents/images/${sessionId}/complete`, {
+        method: 'POST',
+      });
+      if (!completeData.document) {
         throw new Error(completeData.error || 'Failed to build document.');
       }
 

@@ -32,7 +32,7 @@ import {
 } from './server/db.ts';
 import { ensureSeedLibrary } from './server/seedPdfs.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const MAX_PDF_BYTES = 250 * 1024 * 1024; // 250 MB
 const MAX_URL_PDF_BYTES = 100 * 1024 * 1024; // 100 MB
 const CHUNK_SIZE_BYTES = 1024 * 1024; // 1 MB per chunk for reliable proxy traversal
@@ -1528,16 +1528,37 @@ app.use((err: unknown, _req: express.Request, res: express.Response, next: expre
   next(err);
 });
 
+// Ensure any unmatched /api/* route always returns JSON rather than falling through to SPA HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
+
 async function startServer() {
   await ensureSeedLibrary();
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
+    let viteReadyMiddleware: express.RequestHandler | null = null;
+    const viteInitPromise = createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
+    }).then((vite) => {
+      viteReadyMiddleware = vite.middlewares;
+      return vite;
     });
-    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      if (viteReadyMiddleware) {
+        viteReadyMiddleware(req, res, next);
+        return;
+      }
+      try {
+        const vite = await viteInitPromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
