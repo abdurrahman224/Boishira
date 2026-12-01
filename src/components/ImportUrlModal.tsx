@@ -1,18 +1,41 @@
 import { useEffect, useState } from 'react';
-import { Link2, X } from 'lucide-react';
+import { Globe, Link2, Lock, X } from 'lucide-react';
+import {
+  BATCH_OPTIONS,
+  DEPARTMENT_OPTIONS,
+  POLYTECHNIC_OPTIONS,
+  SEMESTER_OPTIONS,
+} from '../constants/academics';
 import { COPY } from '../i18n';
-import type { LangCode } from '../types';
+import type { DocumentVisibility, LangCode, UserProfile } from '../types';
+
+export interface ImportUrlMetadata {
+  visibility: DocumentVisibility;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
+}
 
 interface ImportUrlModalProps {
   lang: LangCode;
+  user: UserProfile | null;
   onClose: () => void;
-  onImport: (url: string, title: string) => Promise<void>;
+  onImport: (url: string, title: string, meta: ImportUrlMetadata) => Promise<void>;
 }
 
-export function ImportUrlModal({ lang, onClose, onImport }: ImportUrlModalProps) {
+export function ImportUrlModal({ lang, user, onClose, onImport }: ImportUrlModalProps) {
   const t = COPY[lang];
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
+  const isAuthor = user?.role === 'author';
+  const [visibility, setVisibility] = useState<DocumentVisibility>(
+    user?.role === 'author' || user?.role === 'admin' ? 'public' : 'private'
+  );
+  const [polytechnic, setPolytechnic] = useState(user?.polytechnic || '');
+  const [department, setDepartment] = useState(user?.department || '');
+  const [semester, setSemester] = useState(user?.semester || '');
+  const [batch, setBatch] = useState(user?.batch || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -29,7 +52,13 @@ export function ImportUrlModal({ lang, onClose, onImport }: ImportUrlModalProps)
     setError('');
     setLoading(true);
     try {
-      await onImport(url.trim(), title.trim());
+      await onImport(url.trim(), title.trim(), {
+        visibility: isAuthor ? 'public' : visibility,
+        polytechnic,
+        department,
+        semester,
+        batch,
+      });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Import failed.');
@@ -44,7 +73,7 @@ export function ImportUrlModal({ lang, onClose, onImport }: ImportUrlModalProps)
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md rounded-xl border border-[#E5DFD3] bg-[#FCFBF8] p-6 shadow-xl dark:border-[#2E2A24] dark:bg-[#1C1A17]">
+      <div className="w-full max-w-lg rounded-xl border border-[#E5DFD3] bg-[#FCFBF8] p-6 shadow-xl dark:border-[#2E2A24] dark:bg-[#1C1A17]">
         <div className="flex items-center justify-between border-b border-[#E5DFD3] pb-3 dark:border-[#2E2A24]">
           <div className="flex items-center gap-2">
             <Link2 className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
@@ -62,7 +91,7 @@ export function ImportUrlModal({ lang, onClose, onImport }: ImportUrlModalProps)
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           <input
             type="url"
             required
@@ -76,11 +105,95 @@ export function ImportUrlModal({ lang, onClose, onImport }: ImportUrlModalProps)
           <input
             type="text"
             maxLength={180}
-            placeholder="Title (optional)"
+            placeholder={`${t.bookNameLabel} (${lang === 'bn' ? 'ঐচ্ছিক' : 'optional'})`}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full rounded-lg border border-[#E5DFD3] bg-white px-3 py-2 text-sm text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
           />
+
+          {isAuthor ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+              {t.authorPendingNotice}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setVisibility('private')}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                  visibility === 'private'
+                    ? 'border-[#234E3E] bg-[#EEF4F0] font-semibold text-[#234E3E] dark:border-[#6EE7B7] dark:bg-[#1E2E26] dark:text-[#6EE7B7]'
+                    : 'border-[#E5DFD3] bg-white text-[#6E675F] dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#A8A095]'
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{t.visibilityPrivate}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibility('public')}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                  visibility === 'public'
+                    ? 'border-[#234E3E] bg-[#EEF4F0] font-semibold text-[#234E3E] dark:border-[#6EE7B7] dark:bg-[#1E2E26] dark:text-[#6EE7B7]'
+                    : 'border-[#E5DFD3] bg-white text-[#6E675F] dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#A8A095]'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{t.visibilityPublic}</span>
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={polytechnic}
+              onChange={(e) => setPolytechnic(e.target.value)}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.polytechnicLabel}: {t.anyOption}</option>
+              {POLYTECHNIC_OPTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <select
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.departmentLabel}: {t.anyOption}</option>
+              {DEPARTMENT_OPTIONS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <select
+              value={semester}
+              onChange={(e) => setSemester(e.target.value)}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.semesterLabel}: {t.anyOption}</option>
+              {SEMESTER_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <select
+              value={batch}
+              onChange={(e) => setBatch(e.target.value)}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.batchLabel}: {t.anyOption}</option>
+              {BATCH_OPTIONS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
 
           {error && (
             <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -88,7 +201,7 @@ export function ImportUrlModal({ lang, onClose, onImport }: ImportUrlModalProps)
             </p>
           )}
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}

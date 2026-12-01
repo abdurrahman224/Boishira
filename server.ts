@@ -12,31 +12,58 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   PDF_DIR,
   addAiMessage,
+  canViewerAccessDocument,
   clearAiMessages,
   createBookmark,
   createDocument,
   createHighlight,
+  createUserAccount,
   deleteBookmark,
   deleteDocument,
   deleteHighlight,
+  getAdminDashboardData,
+  getAuthorDashboardData,
+  getBookmarkById,
   getDocumentById,
+  getHighlightById,
+  getUserByEmail,
   listAiMessages,
   listBookmarksForDocument,
   listDocuments,
   listHighlightsForDocument,
   listPageOcrForDocument,
+  recordDocumentRead,
+  sanitizeUser,
+  setUserStar,
+  touchUserActivity,
   updateBookmark,
   updateDocument,
   updateHighlight,
+  updateUserProfile,
   upsertPageOcr,
+  type ApprovalStatus,
+  type DocumentVisibility,
 } from './server/db.ts';
+import {
+  type AuthenticatedRequest,
+  attachOptionalUser,
+  authenticateAdminPasscode,
+  claimFirstAdminAccount,
+  createAuthToken,
+  hasEnvAdminPasscode,
+  hashSecret,
+  isAdminSetupRequired,
+  requireAuth,
+  requireRole,
+  verifySecret,
+} from './server/auth.ts';
 import { ensureSeedLibrary } from './server/seedPdfs.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_PDF_BYTES = 250 * 1024 * 1024; // 250 MB
 const MAX_URL_PDF_BYTES = 100 * 1024 * 1024; // 100 MB
 const CHUNK_SIZE_BYTES = 1024 * 1024; // 1 MB per chunk for reliable proxy traversal
-const SMALL_PDF_PARSE_LIMIT = 64 * 1024 * 1024; // 64 MB threshold for full pdf-lib metadata & page count parse
+const SMALL_PDF_PARSE_LIMIT = 4 * 1024 * 1024; // 4 MB threshold for full pdf-lib parse; larger PDFs use fast streaming counter
 const TMP_UPLOAD_DIR = path.resolve(path.dirname(PDF_DIR), 'tmp_uploads');
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -45,11 +72,28 @@ fs.mkdirSync(TMP_UPLOAD_DIR, { recursive: true });
 const app = express();
 app.use(express.json({ limit: '4mb' }));
 
-// Security headers
-app.use((_req, res, next) => {
+// Security & cache-control headers
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
   next();
+});
+
+app.use('/api', attachOptionalUser);
+
+// Serve PDF.js WASM decoders (JBIG2, OpenJPEG, QCMS), CMaps, Standard Fonts, and ICC profiles
+const pdfjsPkgDir = path.resolve(process.cwd(), 'node_modules', 'pdfjs-dist');
+for (const assetSubdir of ['wasm', 'cmaps', 'standard_fonts', 'iccs'] as const) {
+  const assetDir = path.join(pdfjsPkgDir, assetSubdir);
+  if (fs.existsSync(assetDir)) {
+    app.use(`/pdfjs/${assetSubdir}`, express.static(assetDir, { maxAge: '7d' }));
+  }
+}
+app.use('/pdfjs', (_req, res) => {
+  res.status(404).end();
 });
 
 function isValidUuid(value: string): boolean {
@@ -116,6 +160,13 @@ interface UploadSessionMeta {
   title: string;
   author: string;
   category: string;
+  ownerId: string;
+  ownerRole: 'user' | 'author' | 'admin';
+  visibility: DocumentVisibility;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
   createdAt: number;
 }
 
@@ -392,14 +443,193 @@ app.get('/api/schema/mysql', (_req, res) => {
   }
 });
 
-// List documents
+// Auth status & role-based onboarding endpoints
+app.get('/api/auth/me', (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
+  res.json({
+    user: authUser,
+    adminSetupRequired: isAdminSetupRequired(),
+    hasEnvAdminPasscode: hasEnvAdminPasscode(),
+  });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const role = req.body?.role === 'author' ? 'author' : 'user';
+    const polytechnic = typeof req.body?.polytechnic === 'string' ? req.body.polytechnic.trim().slice(0, 140) : '';
+    const department = typeof req.body?.department === 'string' ? req.body.department.trim().slice(0, 120) : '';
+    const semester = typeof req.body?.semester === 'string' ? req.body.semester.trim().slice(0, 40) : '';
+    const batch = typeof req.body?.batch === 'string' ? req.body.batch.trim().slice(0, 40) : '';
+    const bio = typeof req.body?.bio === 'string' ? req.body.bio.trim().slice(0, 400) : '';
+
+    if (!name) {
+      res.status(400).json({ error: 'Full name is required.' });
+      return;
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Valid email address is required.' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      return;
+    }
+    if (getUserByEmail(email)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+
+    const user = createUserAccount({
+      id: crypto.randomUUID(),
+      name,
+      email,
+      password_hash: hashSecret(password),
+      role,
+      polytechnic,
+      department,
+      semester,
+      batch,
+      bio,
+    });
+    const safeUser = sanitizeUser(user);
+    const token = createAuthToken({ id: safeUser.id, role: safeUser.role });
+    res.status(201).json({ user: safeUser, token });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Registration failed.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+app.post('/api/auth/login', (req, res) => {
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    const user = getUserByEmail(email);
+    if (!user || !verifySecret(password, user.password_hash)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+    if (user.role === 'admin') {
+      const adminVerified = authenticateAdminPasscode({ email, passcode: password });
+      if (!adminVerified) {
+        res.status(401).json({ error: 'Invalid administrator credentials.' });
+        return;
+      }
+      touchUserActivity(adminVerified.id);
+      const token = createAuthToken({ id: adminVerified.id, role: adminVerified.role });
+      res.json({ user: adminVerified, token });
+      return;
+    }
+
+    touchUserActivity(user.id);
+    const safeUser = sanitizeUser(user);
+    const token = createAuthToken({ id: safeUser.id, role: safeUser.role });
+    res.json({ user: safeUser, token });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Sign in failed.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+app.post('/api/auth/admin/claim', (req, res) => {
+  try {
+    if (!isAdminSetupRequired()) {
+      res.status(409).json({ error: 'Admin setup is already completed or managed via environment secrets.' });
+      return;
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : 'Platform Admin';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Valid admin email is required.' });
+      return;
+    }
+    if (passcode.length < 6) {
+      res.status(400).json({ error: 'Admin passcode must be at least 6 characters.' });
+      return;
+    }
+
+    const adminUser = claimFirstAdminAccount({ name: name || 'Platform Admin', email, passcode });
+    const token = createAuthToken({ id: adminUser.id, role: adminUser.role });
+    res.status(201).json({ user: adminUser, token });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Could not claim admin setup.';
+    res.status(400).json({ error: msg });
+  }
+});
+
+app.post('/api/auth/admin/login', (req, res) => {
+  try {
+    if (isAdminSetupRequired()) {
+      res.status(409).json({ error: 'Admin setup has not been claimed yet.' });
+      return;
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : undefined;
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+    if (!passcode) {
+      res.status(400).json({ error: 'Admin passcode is required.' });
+      return;
+    }
+
+    const adminUser = authenticateAdminPasscode({ email, passcode });
+    if (!adminUser) {
+      res.status(401).json({ error: 'Invalid admin passcode or credentials.' });
+      return;
+    }
+    touchUserActivity(adminUser.id);
+    const token = createAuthToken({ id: adminUser.id, role: adminUser.role });
+    res.json({ user: adminUser, token });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Admin login failed.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+app.patch('/api/auth/profile', requireAuth, (req, res) => {
+  try {
+    const { authUser } = req as AuthenticatedRequest;
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const body = req.body ?? {};
+    const updated = updateUserProfile(authUser.id, {
+      name: typeof body.name === 'string' ? body.name.slice(0, 120) : undefined,
+      polytechnic: typeof body.polytechnic === 'string' ? body.polytechnic.slice(0, 140) : undefined,
+      department: typeof body.department === 'string' ? body.department.slice(0, 120) : undefined,
+      semester: typeof body.semester === 'string' ? body.semester.slice(0, 40) : undefined,
+      batch: typeof body.batch === 'string' ? body.batch.slice(0, 40) : undefined,
+      bio: typeof body.bio === 'string' ? body.bio.slice(0, 400) : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    res.json({ user: sanitizeUser(updated) });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to update profile.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// List documents (visibility and approval enforced per caller)
 app.get('/api/documents', (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
     const starredOnly = req.query.starred === 'true';
 
-    let docs = listDocuments();
+    let docs = listDocuments(authUser);
     if (starredOnly) {
       docs = docs.filter((d) => d.is_starred === 1 || Number(d.bookmark_count ?? 0) > 0);
     }
@@ -412,7 +642,11 @@ app.get('/api/documents', (req, res) => {
           d.title.toLowerCase().includes(search) ||
           d.author.toLowerCase().includes(search) ||
           d.description.toLowerCase().includes(search) ||
-          d.category.toLowerCase().includes(search)
+          d.category.toLowerCase().includes(search) ||
+          d.polytechnic.toLowerCase().includes(search) ||
+          d.department.toLowerCase().includes(search) ||
+          d.semester.toLowerCase().includes(search) ||
+          d.batch.toLowerCase().includes(search)
       );
     }
     res.json({ documents: docs });
@@ -422,14 +656,32 @@ app.get('/api/documents', (req, res) => {
   }
 });
 
-// Get single document + bookmarks + AI history
+// Get single document + bookmarks + AI history (enforces private/approval access + logs reader open)
 app.get('/api/documents/:id', (req, res) => {
   try {
-    const doc = getDocumentById(req.params.id);
+    const { authUser } = req as AuthenticatedRequest;
+    const doc = getDocumentById(req.params.id, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
       return;
     }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'This document is private or awaiting approval.' });
+      return;
+    }
+
+    const readerKey = authUser ? `user:${authUser.id}` : `guest:${req.ip || 'anon'}`;
+    recordDocumentRead({
+      documentId: doc.id,
+      readerKey,
+      userId: authUser?.id ?? null,
+      lastPage: doc.last_page,
+      zoomLevel: doc.zoom_level,
+      readerFontSize: doc.reader_font_size,
+      viewMode: doc.view_mode,
+      incrementOpen: true,
+    });
+
     const bookmarks = listBookmarksForDocument(doc.id);
     const messages = listAiMessages(doc.id);
     const highlights = listHighlightsForDocument(doc.id);
@@ -457,9 +709,14 @@ app.get('/api/documents/:id', (req, res) => {
 // Stream PDF binary securely with HTTP Byte-Range support for large files
 app.get('/api/documents/:id/file', (req, res) => {
   try {
-    const doc = getDocumentById(req.params.id);
+    const { authUser } = req as AuthenticatedRequest;
+    const doc = getDocumentById(req.params.id, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'This document is private or awaiting approval.' });
       return;
     }
     const filePath = getSafePdfPath(doc.filename);
@@ -479,10 +736,15 @@ app.get('/api/documents/:id/file', (req, res) => {
   }
 });
 
-// Initialize a chunked PDF upload session (bypasses proxy single-request body limits)
-app.post('/api/documents/upload/init', (req, res) => {
+// Initialize a chunked PDF upload session (authenticated Users, Authors, Admins)
+app.post('/api/documents/upload/init', requireAuth, (req, res) => {
   try {
     cleanupStaleUploads();
+    const { authUser } = req as AuthenticatedRequest;
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const rawName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
     const fileSize = Number(req.body?.fileSize);
 
@@ -495,6 +757,13 @@ app.post('/api/documents/upload/init', (req, res) => {
       return;
     }
 
+    const requestedVisibility: DocumentVisibility =
+      authUser.role === 'author' || authUser.role === 'admin'
+        ? 'public'
+        : req.body?.visibility === 'public'
+        ? 'public'
+        : 'private';
+
     const uploadId = crypto.randomUUID();
     const partPath = getSafeTmpPath(`${uploadId}.part`);
     fs.writeFileSync(partPath, Buffer.alloc(0));
@@ -505,8 +774,27 @@ app.post('/api/documents/upload/init', (req, res) => {
       expectedSize: Math.round(fileSize),
       receivedBytes: 0,
       title: typeof req.body?.title === 'string' ? req.body.title.trim() : '',
-      author: typeof req.body?.author === 'string' ? req.body.author.trim() : '',
+      author: typeof req.body?.author === 'string' ? req.body.author.trim() : authUser.name,
       category: typeof req.body?.category === 'string' ? req.body.category.trim() : '',
+      ownerId: authUser.id,
+      ownerRole: authUser.role,
+      visibility: requestedVisibility,
+      polytechnic:
+        typeof req.body?.polytechnic === 'string'
+          ? req.body.polytechnic.trim().slice(0, 140)
+          : authUser.polytechnic,
+      department:
+        typeof req.body?.department === 'string'
+          ? req.body.department.trim().slice(0, 120)
+          : authUser.department,
+      semester:
+        typeof req.body?.semester === 'string'
+          ? req.body.semester.trim().slice(0, 40)
+          : authUser.semester,
+      batch:
+        typeof req.body?.batch === 'string'
+          ? req.body.batch.trim().slice(0, 40)
+          : authUser.batch,
       createdAt: Date.now(),
     };
     writeUploadMeta(meta);
@@ -525,12 +813,18 @@ app.post('/api/documents/upload/init', (req, res) => {
 // Append a binary chunk to an active upload session
 app.post(
   '/api/documents/upload/:uploadId/chunk',
+  requireAuth,
   express.raw({ type: 'application/octet-stream', limit: '2mb' }),
   async (req, res) => {
+    const { authUser } = req as AuthenticatedRequest;
     const { uploadId } = req.params;
     const meta = readUploadMeta(uploadId);
     if (!meta) {
       res.status(404).json({ error: 'Upload session not found or expired.' });
+      return;
+    }
+    if (!authUser || (meta.ownerId !== authUser.id && authUser.role !== 'admin')) {
+      res.status(403).json({ error: 'Not authorized for this upload session.' });
       return;
     }
 
@@ -593,11 +887,16 @@ app.post(
 );
 
 // Finalize a chunked upload session into a library PDF document
-app.post('/api/documents/upload/:uploadId/complete', async (req, res) => {
+app.post('/api/documents/upload/:uploadId/complete', requireAuth, async (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
   const { uploadId } = req.params;
   const meta = readUploadMeta(uploadId);
   if (!meta) {
     res.status(404).json({ error: 'Upload session not found or expired.' });
+    return;
+  }
+  if (!authUser || (meta.ownerId !== authUser.id && authUser.role !== 'admin')) {
+    res.status(403).json({ error: 'Not authorized for this upload session.' });
     return;
   }
 
@@ -625,11 +924,12 @@ app.post('/api/documents/upload/:uploadId/complete', async (req, res) => {
     moveFileSafely(partPath, targetPath);
     removeFileQuietly(metaPath);
 
+    const approvalStatus: ApprovalStatus = meta.ownerRole === 'author' ? 'pending' : 'approved';
     const rawOriginalTitle = meta.fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
     const doc = createDocument({
       id,
       title: (meta.title || pdfTitle || rawOriginalTitle || 'Untitled PDF').slice(0, 180),
-      author: (meta.author || pdfAuthor || 'Uploaded Document').slice(0, 120),
+      author: (meta.author || pdfAuthor || authUser.name || 'Uploaded Document').slice(0, 120),
       category: (meta.category || 'Uploaded').slice(0, 48),
       description: `Uploaded PDF · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
       filename: storedFilename,
@@ -637,6 +937,14 @@ app.post('/api/documents/upload/:uploadId/complete', async (req, res) => {
       page_count: pageCount,
       source_type: 'uploaded',
       is_starred: 0,
+      owner_id: meta.ownerId,
+      owner_role: meta.ownerRole,
+      visibility: meta.visibility,
+      approval_status: approvalStatus,
+      polytechnic: meta.polytechnic,
+      department: meta.department,
+      semester: meta.semester,
+      batch: meta.batch,
     });
 
     res.status(201).json({ document: doc });
@@ -649,10 +957,16 @@ app.post('/api/documents/upload/:uploadId/complete', async (req, res) => {
 });
 
 // Cancel/cleanup an incomplete upload session
-app.delete('/api/documents/upload/:uploadId', (req, res) => {
+app.delete('/api/documents/upload/:uploadId', requireAuth, (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
   const { uploadId } = req.params;
   if (!isValidUuid(uploadId)) {
     res.status(400).json({ error: 'Invalid upload ID.' });
+    return;
+  }
+  const meta = readUploadMeta(uploadId);
+  if (meta && authUser && meta.ownerId !== authUser.id && authUser.role !== 'admin') {
+    res.status(403).json({ error: 'Not authorized to cancel this upload.' });
     return;
   }
   removeFileQuietly(getSafeTmpPath(`${uploadId}.part`));
@@ -661,9 +975,14 @@ app.delete('/api/documents/upload/:uploadId', (req, res) => {
 });
 
 // Single-request PDF file upload (disk-backed, up to 250 MB)
-app.post('/api/documents/upload', upload.single('file'), async (req, res) => {
+app.post('/api/documents/upload', requireAuth, upload.single('file'), async (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
   const tempPath = req.file?.path;
   try {
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const file = req.file;
     if (!file || !tempPath) {
       res.status(400).json({ error: 'Please select a PDF file to upload.' });
@@ -709,11 +1028,18 @@ app.post('/api/documents/upload', upload.single('file'), async (req, res) => {
     const bodyTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
     const bodyAuthor = typeof req.body?.author === 'string' ? req.body.author.trim() : '';
     const bodyCategory = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+    const visibility: DocumentVisibility =
+      authUser.role === 'author' || authUser.role === 'admin'
+        ? 'public'
+        : req.body?.visibility === 'public'
+        ? 'public'
+        : 'private';
+    const approvalStatus: ApprovalStatus = authUser.role === 'author' ? 'pending' : 'approved';
 
     const doc = createDocument({
       id,
       title: (bodyTitle || pdfTitle || rawOriginalTitle || 'Untitled PDF').slice(0, 180),
-      author: (bodyAuthor || pdfAuthor || 'Uploaded Document').slice(0, 120),
+      author: (bodyAuthor || pdfAuthor || authUser.name).slice(0, 120),
       category: (bodyCategory || 'Uploaded').slice(0, 48),
       description: `Uploaded PDF · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
       filename: storedFilename,
@@ -721,6 +1047,26 @@ app.post('/api/documents/upload', upload.single('file'), async (req, res) => {
       page_count: pageCount,
       source_type: 'uploaded',
       is_starred: 0,
+      owner_id: authUser.id,
+      owner_role: authUser.role,
+      visibility,
+      approval_status: approvalStatus,
+      polytechnic:
+        typeof req.body?.polytechnic === 'string'
+          ? req.body.polytechnic.trim().slice(0, 140)
+          : authUser.polytechnic,
+      department:
+        typeof req.body?.department === 'string'
+          ? req.body.department.trim().slice(0, 120)
+          : authUser.department,
+      semester:
+        typeof req.body?.semester === 'string'
+          ? req.body.semester.trim().slice(0, 40)
+          : authUser.semester,
+      batch:
+        typeof req.body?.batch === 'string'
+          ? req.body.batch.trim().slice(0, 40)
+          : authUser.batch,
     });
 
     res.status(201).json({ document: doc });
@@ -733,9 +1079,14 @@ app.post('/api/documents/upload', upload.single('file'), async (req, res) => {
 });
 
 // Import a public PDF from URL (with SSRF validation and disk streaming)
-app.post('/api/documents/import-url', async (req, res) => {
+app.post('/api/documents/import-url', requireAuth, async (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
   const tempPath = getSafeTmpPath(`${crypto.randomUUID()}.urlpart`);
   try {
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const urlStr = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!urlStr) {
       res.status(400).json({ error: 'Please provide a valid PDF URL.' });
@@ -817,11 +1168,18 @@ app.post('/api/documents/import-url', async (req, res) => {
 
     const urlBaseName = path.basename(parsedUrl.pathname).replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
     const customTitle = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const visibility: DocumentVisibility =
+      authUser.role === 'author' || authUser.role === 'admin'
+        ? 'public'
+        : req.body?.visibility === 'public'
+        ? 'public'
+        : 'private';
+    const approvalStatus: ApprovalStatus = authUser.role === 'author' ? 'pending' : 'approved';
 
     const doc = createDocument({
       id,
       title: (customTitle || pdfTitle || urlBaseName || 'Imported PDF').slice(0, 180),
-      author: parsedUrl.hostname,
+      author: authUser.name || parsedUrl.hostname,
       category: 'Uploaded',
       description: `Imported from ${parsedUrl.hostname} · ${pageCount} pages`,
       filename: storedFilename,
@@ -830,6 +1188,26 @@ app.post('/api/documents/import-url', async (req, res) => {
       source_type: 'url',
       source_url: parsedUrl.toString(),
       is_starred: 0,
+      owner_id: authUser.id,
+      owner_role: authUser.role,
+      visibility,
+      approval_status: approvalStatus,
+      polytechnic:
+        typeof req.body?.polytechnic === 'string'
+          ? req.body.polytechnic.trim().slice(0, 140)
+          : authUser.polytechnic,
+      department:
+        typeof req.body?.department === 'string'
+          ? req.body.department.trim().slice(0, 120)
+          : authUser.department,
+      semester:
+        typeof req.body?.semester === 'string'
+          ? req.body.semester.trim().slice(0, 40)
+          : authUser.semester,
+      batch:
+        typeof req.body?.batch === 'string'
+          ? req.body.batch.trim().slice(0, 40)
+          : authUser.batch,
     });
 
     res.status(201).json({ document: doc });
@@ -841,61 +1219,161 @@ app.post('/api/documents/import-url', async (req, res) => {
   }
 });
 
-// Update document reading state / star bookmark / preferences
+// Update document reading state / star bookmark / visibility / preferences
 app.patch('/api/documents/:id', (req, res) => {
   try {
-    const existing = getDocumentById(req.params.id);
+    const { authUser } = req as AuthenticatedRequest;
+    const existing = getDocumentById(req.params.id, authUser);
     if (!existing) {
       res.status(404).json({ error: 'Document not found.' });
       return;
     }
+    if (!canViewerAccessDocument(existing, authUser)) {
+      res.status(403).json({ error: 'Not authorized to access this document.' });
+      return;
+    }
 
     const body = req.body ?? {};
-    const updates: Parameters<typeof updateDocument>[1] = {};
+    const isOwnerOrAdmin =
+      Boolean(authUser) &&
+      (authUser!.role === 'admin' || (existing.owner_id !== null && existing.owner_id === authUser!.id));
 
-    if (typeof body.title === 'string' && body.title.trim()) {
-      updates.title = body.title.trim().slice(0, 180);
+    const wantsOwnerEdit =
+      body.title !== undefined ||
+      body.visibility !== undefined ||
+      body.polytechnic !== undefined ||
+      body.department !== undefined ||
+      body.semester !== undefined ||
+      body.batch !== undefined ||
+      body.description !== undefined ||
+      body.category !== undefined;
+
+    if (wantsOwnerEdit && !isOwnerOrAdmin) {
+      res.status(403).json({ error: 'Only the book owner or administrator can edit document details.' });
+      return;
     }
-    if (typeof body.is_starred === 'boolean') {
-      updates.is_starred = body.is_starred ? 1 : 0;
-    } else if (body.is_starred === 0 || body.is_starred === 1) {
-      updates.is_starred = body.is_starred;
+
+    const updates: Parameters<typeof updateDocument>[1] = {};
+    if (isOwnerOrAdmin) {
+      if (typeof body.title === 'string' && body.title.trim()) {
+        updates.title = body.title.trim().slice(0, 180);
+      }
+      if (typeof body.description === 'string') {
+        updates.description = body.description.trim().slice(0, 600);
+      }
+      if (typeof body.category === 'string' && body.category.trim()) {
+        updates.category = body.category.trim().slice(0, 48);
+      }
+      if (body.visibility === 'public' || body.visibility === 'private') {
+        if (existing.owner_role === 'user' || authUser?.role === 'admin') {
+          updates.visibility = body.visibility;
+          if (body.visibility === 'public' && existing.owner_role === 'user') {
+            updates.approval_status = 'approved';
+          }
+        }
+      }
+      if (typeof body.polytechnic === 'string') {
+        updates.polytechnic = body.polytechnic.trim().slice(0, 140);
+      }
+      if (typeof body.department === 'string') {
+        updates.department = body.department.trim().slice(0, 120);
+      }
+      if (typeof body.semester === 'string') {
+        updates.semester = body.semester.trim().slice(0, 40);
+      }
+      if (typeof body.batch === 'string') {
+        updates.batch = body.batch.trim().slice(0, 40);
+      }
     }
+
+    const starredBool =
+      typeof body.is_starred === 'boolean'
+        ? body.is_starred
+        : body.is_starred === 0 || body.is_starred === 1
+        ? Boolean(body.is_starred)
+        : undefined;
+
+    if (starredBool !== undefined) {
+      if (authUser) {
+        setUserStar(authUser.id, existing.id, starredBool);
+      }
+      if (!authUser || isOwnerOrAdmin || existing.owner_id === null) {
+        updates.is_starred = starredBool ? 1 : 0;
+      }
+    }
+
     if (typeof body.page_count === 'number' && Number.isFinite(body.page_count) && body.page_count >= 1) {
       updates.page_count = Math.round(body.page_count);
     }
     const maxPages = updates.page_count ?? existing.page_count;
-    if (typeof body.last_page === 'number' && Number.isFinite(body.last_page)) {
-      updates.last_page = Math.max(1, Math.min(maxPages, Math.round(body.last_page)));
-    }
-    if (typeof body.zoom_level === 'number' && Number.isFinite(body.zoom_level)) {
-      updates.zoom_level = Math.max(0.5, Math.min(2.5, Number(body.zoom_level.toFixed(2))));
-    }
-    if (typeof body.reader_font_size === 'number' && Number.isFinite(body.reader_font_size)) {
-      updates.reader_font_size = Math.max(13, Math.min(30, Math.round(body.reader_font_size)));
-    }
-    if (body.view_mode === 'pdf' || body.view_mode === 'text') {
-      updates.view_mode = body.view_mode;
+    const nextLastPage =
+      typeof body.last_page === 'number' && Number.isFinite(body.last_page)
+        ? Math.max(1, Math.min(maxPages, Math.round(body.last_page)))
+        : undefined;
+    const nextZoom =
+      typeof body.zoom_level === 'number' && Number.isFinite(body.zoom_level)
+        ? Math.max(0.5, Math.min(2.5, Number(body.zoom_level.toFixed(2))))
+        : undefined;
+    const nextFont =
+      typeof body.reader_font_size === 'number' && Number.isFinite(body.reader_font_size)
+        ? Math.max(13, Math.min(30, Math.round(body.reader_font_size)))
+        : undefined;
+    const nextViewMode =
+      body.view_mode === 'pdf' || body.view_mode === 'text' ? body.view_mode : undefined;
+
+    if (
+      nextLastPage !== undefined ||
+      nextZoom !== undefined ||
+      nextFont !== undefined ||
+      nextViewMode !== undefined
+    ) {
+      const readerKey = authUser ? `user:${authUser.id}` : `guest:${req.ip || 'anon'}`;
+      recordDocumentRead({
+        documentId: existing.id,
+        readerKey,
+        userId: authUser?.id ?? null,
+        lastPage: nextLastPage,
+        zoomLevel: nextZoom,
+        readerFontSize: nextFont,
+        viewMode: nextViewMode,
+        incrementOpen: false,
+      });
     }
 
-    const updated = updateDocument(req.params.id, updates);
-    res.json({ document: updated });
+    if (!authUser || isOwnerOrAdmin || existing.owner_id === null) {
+      if (nextLastPage !== undefined) updates.last_page = nextLastPage;
+      if (nextZoom !== undefined) updates.zoom_level = nextZoom;
+      if (nextFont !== undefined) updates.reader_font_size = nextFont;
+      if (nextViewMode !== undefined) updates.view_mode = nextViewMode;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      updateDocument(req.params.id, updates);
+    }
+
+    const refreshed = getDocumentById(req.params.id, authUser);
+    res.json({ document: refreshed });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to update document.';
     res.status(500).json({ error: msg });
   }
 });
 
-// Delete an uploaded/imported document
-app.delete('/api/documents/:id', (req, res) => {
+// Delete an uploaded/author document (owner or admin only)
+app.delete('/api/documents/:id', requireAuth, (req, res) => {
   try {
-    const doc = getDocumentById(req.params.id);
+    const { authUser } = req as AuthenticatedRequest;
+    const doc = getDocumentById(req.params.id, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
       return;
     }
     if (doc.source_type === 'library') {
       res.status(400).json({ error: 'Built-in free catalog books cannot be deleted.' });
+      return;
+    }
+    if (!authUser || (authUser.role !== 'admin' && doc.owner_id !== authUser.id)) {
+      res.status(403).json({ error: 'Only the book owner or an administrator can delete this document.' });
       return;
     }
     const deleted = deleteDocument(doc.id);
@@ -919,9 +1397,14 @@ app.delete('/api/documents/:id', (req, res) => {
 // Create page bookmark
 app.post('/api/documents/:id/bookmarks', (req, res) => {
   try {
-    const doc = getDocumentById(req.params.id);
+    const { authUser } = req as AuthenticatedRequest;
+    const doc = getDocumentById(req.params.id, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to bookmark this document.' });
       return;
     }
 
@@ -958,6 +1441,18 @@ app.post('/api/documents/:id/bookmarks', (req, res) => {
 // Update page bookmark
 app.patch('/api/bookmarks/:bookmarkId', (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
+    const existingBm = getBookmarkById(req.params.bookmarkId);
+    if (!existingBm) {
+      res.status(404).json({ error: 'Bookmark not found.' });
+      return;
+    }
+    const parentDoc = getDocumentById(existingBm.document_id, authUser);
+    if (!parentDoc || !canViewerAccessDocument(parentDoc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to modify this bookmark.' });
+      return;
+    }
+
     const body = req.body ?? {};
     const updates: Parameters<typeof updateBookmark>[1] = {};
     if (typeof body.label === 'string' && body.label.trim()) {
@@ -972,10 +1467,6 @@ app.patch('/api/bookmarks/:bookmarkId', (req, res) => {
     }
 
     const updated = updateBookmark(req.params.bookmarkId, updates);
-    if (!updated) {
-      res.status(404).json({ error: 'Bookmark not found.' });
-      return;
-    }
     res.json({ bookmark: updated });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to update bookmark.';
@@ -986,11 +1477,18 @@ app.patch('/api/bookmarks/:bookmarkId', (req, res) => {
 // Delete page bookmark
 app.delete('/api/bookmarks/:bookmarkId', (req, res) => {
   try {
-    const deleted = deleteBookmark(req.params.bookmarkId);
-    if (!deleted) {
+    const { authUser } = req as AuthenticatedRequest;
+    const existingBm = getBookmarkById(req.params.bookmarkId);
+    if (!existingBm) {
       res.status(404).json({ error: 'Bookmark not found.' });
       return;
     }
+    const parentDoc = getDocumentById(existingBm.document_id, authUser);
+    if (!parentDoc || !canViewerAccessDocument(parentDoc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to delete this bookmark.' });
+      return;
+    }
+    deleteBookmark(req.params.bookmarkId);
     res.json({ ok: true });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to delete bookmark.';
@@ -1001,9 +1499,14 @@ app.delete('/api/bookmarks/:bookmarkId', (req, res) => {
 // Create text highlight
 app.post('/api/documents/:id/highlights', (req, res) => {
   try {
-    const doc = getDocumentById(req.params.id);
+    const { authUser } = req as AuthenticatedRequest;
+    const doc = getDocumentById(req.params.id, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to highlight this document.' });
       return;
     }
 
@@ -1062,6 +1565,18 @@ app.post('/api/documents/:id/highlights', (req, res) => {
 // Update highlight color or style_type
 app.patch('/api/highlights/:highlightId', (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
+    const existingHl = getHighlightById(req.params.highlightId);
+    if (!existingHl) {
+      res.status(404).json({ error: 'Highlight not found.' });
+      return;
+    }
+    const parentDoc = getDocumentById(existingHl.document_id, authUser);
+    if (!parentDoc || !canViewerAccessDocument(parentDoc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to modify this highlight.' });
+      return;
+    }
+
     const updates: { color?: string; style_type?: 'highlight' | 'text' } = {};
     if (req.body?.color !== undefined) {
       const rawColor = typeof req.body.color === 'string' ? req.body.color.trim() : '';
@@ -1084,10 +1599,6 @@ app.patch('/api/highlights/:highlightId', (req, res) => {
     }
 
     const updated = updateHighlight(req.params.highlightId, updates);
-    if (!updated) {
-      res.status(404).json({ error: 'Highlight not found.' });
-      return;
-    }
     res.json({ highlight: updated });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to update highlight.';
@@ -1098,11 +1609,18 @@ app.patch('/api/highlights/:highlightId', (req, res) => {
 // Delete highlight
 app.delete('/api/highlights/:highlightId', (req, res) => {
   try {
-    const deleted = deleteHighlight(req.params.highlightId);
-    if (!deleted) {
+    const { authUser } = req as AuthenticatedRequest;
+    const existingHl = getHighlightById(req.params.highlightId);
+    if (!existingHl) {
       res.status(404).json({ error: 'Highlight not found.' });
       return;
     }
+    const parentDoc = getDocumentById(existingHl.document_id, authUser);
+    if (!parentDoc || !canViewerAccessDocument(parentDoc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to delete this highlight.' });
+      return;
+    }
+    deleteHighlight(req.params.highlightId);
     res.json({ ok: true });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to delete highlight.';
@@ -1113,13 +1631,18 @@ app.delete('/api/highlights/:highlightId', (req, res) => {
 // AI Summarize & Smart Bookmark Generator
 app.post('/api/ai/summarize', async (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
     const documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : '';
     const extractedText = typeof req.body?.extractedText === 'string' ? req.body.extractedText : '';
     const language = req.body?.language === 'bn' ? 'Bengali' : 'English';
 
-    const doc = getDocumentById(documentId);
+    const doc = getDocumentById(documentId, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to access this document.' });
       return;
     }
 
@@ -1192,15 +1715,20 @@ app.post('/api/ai/summarize', async (req, res) => {
 // AI Chat grounded in PDF pages
 app.post('/api/ai/chat', async (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
     const documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : '';
     const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
     const extractedText = typeof req.body?.extractedText === 'string' ? req.body.extractedText : '';
     const currentPage = Number(req.body?.currentPage) || 1;
     const language = req.body?.language === 'bn' ? 'Bengali (with natural technical terms where helpful)' : 'the same language as the user question';
 
-    const doc = getDocumentById(documentId);
+    const doc = getDocumentById(documentId, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to access this document.' });
       return;
     }
     if (!question) {
@@ -1253,6 +1781,16 @@ app.post('/api/ai/chat', async (req, res) => {
 // Clear AI chat history
 app.delete('/api/documents/:id/ai-messages', (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
+    const doc = getDocumentById(req.params.id, authUser);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'Not authorized.' });
+      return;
+    }
     clearAiMessages(req.params.id);
     res.json({ ok: true });
   } catch (error) {
@@ -1262,11 +1800,16 @@ app.delete('/api/documents/:id/ai-messages', (req, res) => {
 });
 
 // Image-to-Book: Initialize multi-image document session
-app.post('/api/documents/images/init', (req, res) => {
+app.post('/api/documents/images/init', requireAuth, (req, res) => {
   try {
     cleanupStaleUploads();
+    const { authUser } = req as AuthenticatedRequest;
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
     const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-    const author = typeof req.body?.author === 'string' ? req.body.author.trim() : '';
+    const author = typeof req.body?.author === 'string' ? req.body.author.trim() : authUser.name;
     const pageCount = Number(req.body?.pageCount);
 
     if (!title) {
@@ -1278,6 +1821,13 @@ app.post('/api/documents/images/init', (req, res) => {
       return;
     }
 
+    const visibility: DocumentVisibility =
+      authUser.role === 'author' || authUser.role === 'admin'
+        ? 'public'
+        : req.body?.visibility === 'public'
+        ? 'public'
+        : 'private';
+
     const sessionId = crypto.randomUUID();
     const metaPath = getSafeTmpPath(`img-${sessionId}.json`);
     fs.writeFileSync(
@@ -1285,7 +1835,30 @@ app.post('/api/documents/images/init', (req, res) => {
       JSON.stringify({
         sessionId,
         title: title.slice(0, 180),
-        author: (author || 'Image Document').slice(0, 120),
+        author: (author || authUser.name || 'Image Document').slice(0, 120),
+        category:
+          typeof req.body?.category === 'string' && req.body.category.trim()
+            ? req.body.category.trim().slice(0, 48)
+            : 'Uploaded',
+        ownerId: authUser.id,
+        ownerRole: authUser.role,
+        visibility,
+        polytechnic:
+          typeof req.body?.polytechnic === 'string'
+            ? req.body.polytechnic.trim().slice(0, 140)
+            : authUser.polytechnic,
+        department:
+          typeof req.body?.department === 'string'
+            ? req.body.department.trim().slice(0, 120)
+            : authUser.department,
+        semester:
+          typeof req.body?.semester === 'string'
+            ? req.body.semester.trim().slice(0, 40)
+            : authUser.semester,
+        batch:
+          typeof req.body?.batch === 'string'
+            ? req.body.batch.trim().slice(0, 40)
+            : authUser.batch,
         pageCount,
         receivedIndices: [],
         createdAt: Date.now(),
@@ -1301,8 +1874,10 @@ app.post('/api/documents/images/init', (req, res) => {
 // Image-to-Book: Upload single page image (PNG or JPEG, kept under proxy limit)
 app.post(
   '/api/documents/images/:sessionId/page',
+  requireAuth,
   express.raw({ type: ['image/png', 'image/jpeg', 'application/octet-stream'], limit: '8mb' }),
   (req, res) => {
+    const { authUser } = req as AuthenticatedRequest;
     const { sessionId } = req.params;
     if (!isValidUuid(sessionId)) {
       res.status(400).json({ error: 'Invalid session ID.' });
@@ -1317,11 +1892,17 @@ app.post(
     try {
       const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
         sessionId: string;
+        ownerId: string;
         title: string;
         author: string;
         pageCount: number;
         receivedIndices: number[];
       };
+      if (!authUser || (meta.ownerId !== authUser.id && authUser.role !== 'admin')) {
+        res.status(403).json({ error: 'Not authorized for this image session.' });
+        return;
+      }
+
       const index = Number(req.query.index);
       if (!Number.isInteger(index) || index < 0 || index >= meta.pageCount) {
         res.status(400).json({ error: 'Invalid page index.' });
@@ -1360,7 +1941,8 @@ app.post(
 );
 
 // Image-to-Book: Assemble page images into a multi-page PDF book
-app.post('/api/documents/images/:sessionId/complete', async (req, res) => {
+app.post('/api/documents/images/:sessionId/complete', requireAuth, async (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
   const { sessionId } = req.params;
   if (!isValidUuid(sessionId)) {
     res.status(400).json({ error: 'Invalid session ID.' });
@@ -1376,10 +1958,22 @@ app.post('/api/documents/images/:sessionId/complete', async (req, res) => {
   try {
     const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
       sessionId: string;
+      ownerId: string;
+      ownerRole: 'user' | 'author' | 'admin';
+      visibility: DocumentVisibility;
+      category?: string;
+      polytechnic?: string;
+      department?: string;
+      semester?: string;
+      batch?: string;
       title: string;
       author: string;
       pageCount: number;
     };
+    if (!authUser || (meta.ownerId !== authUser.id && authUser.role !== 'admin')) {
+      res.status(403).json({ error: 'Not authorized for this image session.' });
+      return;
+    }
 
     const pdfDoc = await PDFDocument.create();
     pdfDoc.setTitle(meta.title);
@@ -1419,17 +2013,26 @@ app.post('/api/documents/images/:sessionId/complete', async (req, res) => {
     const targetPath = getSafePdfPath(storedFilename);
     fs.writeFileSync(targetPath, pdfBytes);
 
+    const approvalStatus: ApprovalStatus = meta.ownerRole === 'author' ? 'pending' : 'approved';
     const doc = createDocument({
       id,
       title: meta.title,
       author: meta.author,
-      category: 'Uploaded',
+      category: meta.category || 'Uploaded',
       description: `Photo Document · ${meta.pageCount} ${meta.pageCount === 1 ? 'page' : 'pages'}`,
       filename: storedFilename,
       file_size: pdfBytes.byteLength,
       page_count: meta.pageCount,
       source_type: 'uploaded',
       is_starred: 0,
+      owner_id: meta.ownerId,
+      owner_role: meta.ownerRole,
+      visibility: meta.visibility,
+      approval_status: approvalStatus,
+      polytechnic: meta.polytechnic ?? '',
+      department: meta.department ?? '',
+      semester: meta.semester ?? '',
+      batch: meta.batch ?? '',
     });
 
     res.status(201).json({ document: doc });
@@ -1443,13 +2046,26 @@ app.post('/api/documents/images/:sessionId/complete', async (req, res) => {
 });
 
 // Image-to-Book: Cancel/cleanup session
-app.delete('/api/documents/images/:sessionId', (req, res) => {
+app.delete('/api/documents/images/:sessionId', requireAuth, (req, res) => {
+  const { authUser } = req as AuthenticatedRequest;
   const { sessionId } = req.params;
   if (!isValidUuid(sessionId)) {
     res.status(400).json({ error: 'Invalid session ID.' });
     return;
   }
-  removeFileQuietly(getSafeTmpPath(`img-${sessionId}.json`));
+  const metaPath = getSafeTmpPath(`img-${sessionId}.json`);
+  if (fs.existsSync(metaPath)) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as { ownerId?: string };
+      if (meta.ownerId && authUser && meta.ownerId !== authUser.id && authUser.role !== 'admin') {
+        res.status(403).json({ error: 'Not authorized.' });
+        return;
+      }
+    } catch {
+      // ignore parse failure during cleanup
+    }
+  }
+  removeFileQuietly(metaPath);
   try {
     for (const entry of fs.readdirSync(TMP_UPLOAD_DIR)) {
       if (entry.startsWith(`img-${sessionId}-`)) {
@@ -1465,12 +2081,17 @@ app.delete('/api/documents/images/:sessionId', (req, res) => {
 // AI OCR page text extraction for scanned/image PDFs (persists to page_ocr)
 app.post('/api/ai/ocr-page', async (req, res) => {
   try {
+    const { authUser } = req as AuthenticatedRequest;
     const documentId = typeof req.body?.documentId === 'string' ? req.body.documentId : '';
     const pageNumber = Number(req.body?.pageNumber);
     const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl : '';
-    const doc = getDocumentById(documentId);
+    const doc = getDocumentById(documentId, authUser);
     if (!doc) {
       res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    if (!canViewerAccessDocument(doc, authUser)) {
+      res.status(403).json({ error: 'Not authorized to access this document.' });
       return;
     }
 
@@ -1511,6 +2132,62 @@ app.post('/api/ai/ocr-page', async (req, res) => {
   } catch (error) {
     console.error('AI OCR failed:', error);
     const msg = error instanceof Error ? error.message : 'Failed to extract text from page.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Author Studio dashboard: author's books, approval status, and real reader analytics
+app.get('/api/author/dashboard', requireRole('author', 'admin'), (req, res) => {
+  try {
+    const { authUser } = req as AuthenticatedRequest;
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const data = getAuthorDashboardData(authUser.id);
+    res.json(data);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to load author analytics.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Admin Panel dashboard: users, reading activity, authors, pending approvals, and catalog overview
+app.get('/api/admin/dashboard', requireRole('admin'), (_req, res) => {
+  try {
+    const data = getAdminDashboardData();
+    res.json(data);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to load admin dashboard.';
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Admin approves or rejects an Author-published book
+app.post('/api/admin/documents/:id/review', requireRole('admin'), (req, res) => {
+  try {
+    const doc = getDocumentById(req.params.id);
+    if (!doc) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+
+    const action = req.body?.action;
+    if (action !== 'approve' && action !== 'reject') {
+      res.status(400).json({ error: 'Review action must be approve or reject.' });
+      return;
+    }
+
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 400) : '';
+    const updated = updateDocument(doc.id, {
+      approval_status: action === 'approve' ? 'approved' : 'rejected',
+      visibility: action === 'approve' ? 'public' : doc.visibility,
+      rejection_reason: action === 'approve' ? '' : reason,
+    });
+
+    res.json({ document: updated });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to review book.';
     res.status(500).json({ error: msg });
   }
 });
@@ -1563,6 +2240,7 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }

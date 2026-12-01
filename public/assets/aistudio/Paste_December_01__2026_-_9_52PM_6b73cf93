@@ -1,0 +1,2214 @@
+9:59.038
+Backend
+Log
+ Starting build...
+  $ vite build
+  vite v8.4.0 building client environment for production...
+  transforming...
+  ✓ 1672 modules transformed.
+  rendering chunks...
+  computing gzip size...
+  dist/index.html                              1.46 kB │ gzip:   0.67 kB
+  dist/assets/pdf.worker.min-CIqJB0yW.mjs  1,271.91 kB
+  dist/assets/index-BerbrGcm.css              39.78 kB │ gzip:   8.32 kB
+  dist/assets/index-DjJ_p3Wv.js              788.53 kB │ gzip: 233.30 kB
+  
+  [plugin builtin:vite-reporter] 
+  (!) Some chunks are larger than 500 kB after minification. Consider:
+  - Using dynamic import() to code-split the application
+  - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+  - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+  ✓ built in 1.00s 
+21:19:59.039
+Backend
+Log
+ Build successful. 
+21:19:59.125
+Backend
+Log
+ CONNECTED 
+21:20:00.980
+System
+Build
+ Render End 
+21:20:00.985
+App
+Debug
+ [vite] connecting... 
+21:21:23.757
+App
+Error
+ [vite] failed to connect to websocket (Error: WebSocket closed without opened.).  
+21:21:23.757
+App
+Unhandled Rejection
+ Error: WebSocket closed without opened.
+    at WebSocket.<anonymous> (https://ais-dev-hdcpghv52m6vv5icpzoaha-622407092794.asia-northeast1.run.app/@vite/client:234:30) 
+21:48:00.038
+Backend
+Log
+ CONNECTED 
+21:50:56.797
+Backend
+Log
+ Installing node_modules... 
+21:50:56.797
+Backend
+Log
+ bun install v1.4.4 (38afee6c8) 
+21:50:56.798
+Backend
+Log
+ Checked 193 installs across 314 packages (no changes) [16.00ms] 
+21:50:56.858
+Backend
+Log
+ Dependency installation finished. 
+21:50:56.992
+Backend
+Log
+ Server restarting... 
+21:50:57.045
+Backend
+Log
+ Server stopped. 
+21:50:57.045
+Backend
+Log
+ Server started on port 3000. 
+21:50:57.045
+Backend
+Log
+ Pre-warming 1 paths... 
+21:50:57.293
+Backend
+Log
+ > react-example@0.0.0 dev 
+21:50:57.293
+Backend
+Log
+ > tsx server.ts --port 3000 --host 0.0.0.0 
+21:50:59.709
+Backend
+Log
+ (node:845) ExperimentalWarning: SQLite is an experimental feature and might change at any time 
+21:50:59.774
+Backend
+Log
+ (Use `node --trace-warnings ...` to show where the warning was created) 
+21:50:59.774
+Backend
+Log
+ OpenFolio server running at http://localhost:3000 
+21:51:00.037
+Backend
+Log
+ Pre-warming completed. 
+21:51:19.144
+Backend
+Log
+ Trying to parse invalid object: {"line":14,"column":16,"offset":2741}) 
+21:51:19.144
+Backend
+Log
+ Invalid object ref: 1434 0 R 
+21:51:19.144
+Backend
+Log
+ Trying to parse invalid object: {"line":36,"column":16,"offset":585583}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 4 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":48,"column":16,"offset":591514}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 8 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":60,"column":16,"offset":606395}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 12 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":72,"column":16,"offset":636926}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 16 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":88,"column":16,"offset":683371}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 23 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":102,"column":16,"offset":722081}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 27 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":112,"column":16,"offset":765044}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 31 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":124,"column":16,"offset":807191}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 35 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":134,"column":16,"offset":855225}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 39 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":148,"column":16,"offset":902623}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 43 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":158,"column":16,"offset":942913}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 47 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":168,"column":16,"offset":985762}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 51 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":180,"column":16,"offset":1030245}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 55 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":192,"column":16,"offset":1074790}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 59 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":204,"column":16,"offset":1121895}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 63 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":214,"column":16,"offset":1172761}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 67 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":226,"column":16,"offset":1220043}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 71 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":238,"column":16,"offset":1264699}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 75 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":250,"column":16,"offset":1310591}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 79 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":264,"column":16,"offset":1355648}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 83 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":274,"column":16,"offset":1405173}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 87 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":286,"column":16,"offset":1448949}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 91 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":298,"column":16,"offset":1496648}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 95 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":310,"column":16,"offset":1545644}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 99 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":320,"column":16,"offset":1590964}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 103 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":330,"column":16,"offset":1634077}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 107 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":342,"column":16,"offset":1683126}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 111 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":352,"column":16,"offset":1728781}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 115 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":364,"column":16,"offset":1775110}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 119 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":374,"column":16,"offset":1818143}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 123 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":384,"column":16,"offset":1864168}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 127 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":394,"column":16,"offset":1911185}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 131 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":404,"column":16,"offset":1959691}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 135 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":414,"column":16,"offset":2007507}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 139 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":424,"column":16,"offset":2051965}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 143 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":434,"column":16,"offset":2090806}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 147 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":444,"column":16,"offset":2131614}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 151 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":454,"column":16,"offset":2176422}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 155 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":464,"column":16,"offset":2219341}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 159 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":474,"column":16,"offset":2263622}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 163 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":484,"column":16,"offset":2304623}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 167 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":496,"column":16,"offset":2352153}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 171 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":510,"column":16,"offset":2394818}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 175 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":520,"column":16,"offset":2441339}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 179 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":530,"column":16,"offset":2491908}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 183 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":540,"column":16,"offset":2536558}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 187 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":550,"column":16,"offset":2581798}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 191 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":560,"column":16,"offset":2622222}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 195 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":570,"column":16,"offset":2670485}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 199 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":580,"column":16,"offset":2718733}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 203 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":590,"column":16,"offset":2763093}) 
+21:51:19.204
+Backend
+Log
+ Invalid object ref: 207 0 R 
+21:51:19.204
+Backend
+Log
+ Trying to parse invalid object: {"line":600,"column":16,"offset":2808510}) 
+21:51:19.205
+Backend
+Log
+ Invalid object ref: 211 0 R 
+21:51:19.205
+Backend
+Log
+ Trying to parse invalid object: {"line":610,"column":16,"offset":2855606}) 
+21:51:19.205
+Backend
+Log
+ Invalid object ref: 215 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":620,"column":16,"offset":2900013}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 219 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":630,"column":16,"offset":2943734}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 223 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":640,"column":16,"offset":2986192}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 227 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":652,"column":16,"offset":3030857}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 231 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":662,"column":16,"offset":3075680}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 235 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":672,"column":16,"offset":3121496}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 239 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":682,"column":16,"offset":3170208}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 243 0 R 
+21:51:19.278
+Backend
+Log
+ Trying to parse invalid object: {"line":692,"column":16,"offset":3214728}) 
+21:51:19.278
+Backend
+Log
+ Invalid object ref: 247 0 R 
+21:51:19.329
+Backend
+Log
+ Trying to parse invalid object: {"line":704,"column":16,"offset":3252304}) 
+21:51:19.329
+Backend
+Log
+ Invalid object ref: 251 0 R 
+21:51:19.329
+Backend
+Log
+ Trying to parse invalid object: {"line":714,"column":16,"offset":3297992}) 
+21:51:19.329
+Backend
+Log
+ Invalid object ref: 255 0 R 
+21:51:19.329
+Backend
+Log
+ Trying to parse invalid object: {"line":724,"column":16,"offset":3344352}) 
+21:51:19.329
+Backend
+Log
+ Invalid object ref: 259 0 R 
+21:51:19.329
+Backend
+Log
+ Trying to parse invalid object: {"line":734,"column":16,"offset":3386759}) 
+21:51:19.329
+Backend
+Log
+ Invalid object ref: 263 0 R 
+21:51:19.329
+Backend
+Log
+ Trying to parse invalid object: {"line":746,"column":16,"offset":3431088}) 
+21:51:19.329
+Backend
+Log
+ Invalid object ref: 267 0 R 
+21:51:19.329
+Backend
+Log
+ Trying to parse invalid object: {"line":756,"column":16,"offset":3477401}) 
+21:51:19.382
+Backend
+Log
+ Invalid object ref: 271 0 R 
+21:51:19.382
+Backend
+Log
+ Trying to parse invalid object: {"line":766,"column":16,"offset":3523938}) 
+21:51:19.382
+Backend
+Log
+ Invalid object ref: 275 0 R 
+21:51:19.382
+Backend
+Log
+ Trying to parse invalid object: {"line":776,"column":16,"offset":3571498}) 
+21:51:19.382
+Backend
+Log
+ Trying to parse invalid object: {"line":808,"column":16,"offset":3705447}) 
+21:51:19.382
+Backend
+Log
+ Invalid object ref: 291 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":820,"column":16,"offset":3752880}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 295 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":832,"column":16,"offset":3802760}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 299 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":842,"column":16,"offset":3851649}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 303 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":852,"column":16,"offset":3895881}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 307 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":866,"column":16,"offset":3941234}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 311 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":876,"column":16,"offset":3984108}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 315 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":886,"column":16,"offset":4029014}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 319 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":898,"column":16,"offset":4072286}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 323 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":910,"column":16,"offset":4115206}) 
+21:51:19.383
+Backend
+Log
+ Invalid object ref: 327 0 R 
+21:51:19.383
+Backend
+Log
+ Trying to parse invalid object: {"line":920,"column":16,"offset":4161422}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 331 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":932,"column":16,"offset":4205367}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 335 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":944,"column":16,"offset":4248832}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 339 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":958,"column":16,"offset":4288647}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 343 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":970,"column":16,"offset":4333934}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 347 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":980,"column":16,"offset":4375669}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 351 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":990,"column":16,"offset":4419117}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 355 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1002,"column":16,"offset":4467479}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 359 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1012,"column":16,"offset":4508367}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 363 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1022,"column":16,"offset":4551913}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 367 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1034,"column":16,"offset":4597649}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 371 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1046,"column":16,"offset":4643132}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 375 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1056,"column":16,"offset":4688821}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 379 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1068,"column":16,"offset":4729405}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 383 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1082,"column":16,"offset":4770630}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 387 0 R 
+21:51:19.384
+Backend
+Log
+ Trying to parse invalid object: {"line":1092,"column":16,"offset":4817457}) 
+21:51:19.384
+Backend
+Log
+ Invalid object ref: 391 0 R 
+21:51:19.385
+Backend
+Log
+ Trying to parse invalid object: {"line":1104,"column":16,"offset":4862393}) 
+21:51:19.387
+Backend
+Log
+ Invalid object ref: 395 0 R 
+21:51:19.387
+Backend
+Log
+ Trying to parse invalid object: {"line":1114,"column":16,"offset":4907601}) 
+21:51:19.387
+Backend
+Log
+ Invalid object ref: 399 0 R 
+21:51:19.387
+Backend
+Log
+ Trying to parse invalid object: {"line":1124,"column":16,"offset":4952522}) 
+21:51:19.387
+Backend
+Log
+ Invalid object ref: 403 0 R 
+21:51:19.387
+Backend
+Log
+ Trying to parse invalid object: {"line":1134,"column":16,"offset":4998613}) 
+21:51:19.387
+Backend
+Log
+ Invalid object ref: 407 0 R 
+21:51:19.387
+Backend
+Log
+ Trying to parse invalid object: {"line":1144,"column":16,"offset":5039515}) 
+21:51:19.387
+Backend
+Log
+ Invalid object ref: 411 0 R 
+21:51:19.387
+Backend
+Log
+ Trying to parse invalid object: {"line":1154,"column":16,"offset":5085859}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 415 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1164,"column":16,"offset":5132011}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 419 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1174,"column":16,"offset":5176181}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 423 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1190,"column":16,"offset":5221154}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 427 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1200,"column":16,"offset":5240235}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 431 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1212,"column":16,"offset":5282741}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 435 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1222,"column":16,"offset":5333292}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 439 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1234,"column":16,"offset":5384547}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 443 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1244,"column":16,"offset":5435307}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 447 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1256,"column":16,"offset":5483237}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 451 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1266,"column":16,"offset":5532252}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 455 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1278,"column":16,"offset":5581748}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 459 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1288,"column":16,"offset":5632027}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 463 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1298,"column":16,"offset":5678083}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 467 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1308,"column":16,"offset":5724108}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 471 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1318,"column":16,"offset":5773110}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 475 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1328,"column":16,"offset":5820301}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 479 0 R 
+21:51:19.388
+Backend
+Log
+ Trying to parse invalid object: {"line":1340,"column":16,"offset":5867238}) 
+21:51:19.388
+Backend
+Log
+ Invalid object ref: 483 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1350,"column":16,"offset":5917376}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 487 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1362,"column":16,"offset":5956649}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 491 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1374,"column":16,"offset":5999616}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 495 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1384,"column":16,"offset":6048762}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 499 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1394,"column":16,"offset":6091556}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 503 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1404,"column":16,"offset":6135710}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 507 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1414,"column":16,"offset":6181734}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 511 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1426,"column":16,"offset":6229281}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 515 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1440,"column":16,"offset":6278617}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 519 0 R 
+21:51:19.570
+Backend
+Log
+ Trying to parse invalid object: {"line":1450,"column":16,"offset":6327411}) 
+21:51:19.570
+Backend
+Log
+ Invalid object ref: 523 0 R 
+21:51:19.571
+Backend
+Log
+ Trying to parse invalid object: {"line":1460,"column":16,"offset":6374637}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 527 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1470,"column":16,"offset":6420439}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 531 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1482,"column":16,"offset":6466494}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 535 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1494,"column":16,"offset":6512662}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 539 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1504,"column":16,"offset":6560128}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 543 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1516,"column":16,"offset":6607320}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 547 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1528,"column":16,"offset":6655985}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 551 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1540,"column":16,"offset":6697369}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 555 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1552,"column":16,"offset":6743377}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 559 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1562,"column":16,"offset":6792889}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 563 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1574,"column":16,"offset":6838784}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 567 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1586,"column":16,"offset":6885863}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 571 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1598,"column":16,"offset":6907727}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 575 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1610,"column":16,"offset":6947975}) 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1634,"column":16,"offset":7044007}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 587 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1646,"column":16,"offset":7091102}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 591 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1656,"column":16,"offset":7139863}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 595 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1670,"column":16,"offset":7188383}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 599 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1680,"column":16,"offset":7238647}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 603 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1692,"column":16,"offset":7286992}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 607 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1702,"column":16,"offset":7330665}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 611 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1714,"column":16,"offset":7380036}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 615 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1724,"column":16,"offset":7427932}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 619 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1736,"column":16,"offset":7474612}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 623 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1746,"column":16,"offset":7522655}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 627 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1758,"column":16,"offset":7571095}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 631 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1768,"column":16,"offset":7620623}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 635 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1780,"column":16,"offset":7668538}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 639 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1792,"column":16,"offset":7718291}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 643 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1802,"column":16,"offset":7762252}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 647 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1812,"column":16,"offset":7809861}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 651 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1822,"column":16,"offset":7858028}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 655 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1832,"column":16,"offset":7901475}) 
+21:51:19.625
+Backend
+Log
+ Invalid object ref: 659 0 R 
+21:51:19.625
+Backend
+Log
+ Trying to parse invalid object: {"line":1842,"column":16,"offset":7948445}) 
+21:51:19.626
+Backend
+Log
+ Invalid object ref: 663 0 R 
+21:51:19.626
+Backend
+Log
+ Trying to parse invalid object: {"line":1854,"column":16,"offset":7995029}) 
+21:51:19.626
+Backend
+Log
+ Invalid object ref: 667 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1864,"column":16,"offset":8039902}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 671 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1876,"column":16,"offset":8085717}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 675 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1886,"column":16,"offset":8129280}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 679 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1896,"column":16,"offset":8176601}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 683 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1908,"column":16,"offset":8220787}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 687 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1922,"column":16,"offset":8262587}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 691 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1932,"column":16,"offset":8305313}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 695 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1942,"column":16,"offset":8352649}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 699 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1954,"column":16,"offset":8396098}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 703 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1964,"column":16,"offset":8441912}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 707 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1978,"column":16,"offset":8484866}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 711 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":1988,"column":16,"offset":8531115}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 715 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2000,"column":16,"offset":8579574}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 719 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2012,"column":16,"offset":8624767}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 723 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2024,"column":16,"offset":8671849}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 727 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2034,"column":16,"offset":8714817}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 731 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2046,"column":16,"offset":8763735}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 735 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2058,"column":16,"offset":8809554}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 739 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2070,"column":16,"offset":8857306}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 743 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2080,"column":16,"offset":8904290}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 747 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2090,"column":16,"offset":8952329}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 751 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2100,"column":16,"offset":9002066}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 755 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2110,"column":16,"offset":9051805}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 759 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2122,"column":16,"offset":9102021}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 763 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2132,"column":16,"offset":9151611}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 767 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2146,"column":16,"offset":9200948}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 771 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2156,"column":16,"offset":9248620}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 775 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2166,"column":16,"offset":9296981}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 779 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2178,"column":16,"offset":9346941}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 783 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2190,"column":16,"offset":9393860}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 787 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2200,"column":16,"offset":9440940}) 
+21:51:19.680
+Backend
+Log
+ Invalid object ref: 791 0 R 
+21:51:19.680
+Backend
+Log
+ Trying to parse invalid object: {"line":2210,"column":16,"offset":9487620}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 795 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2222,"column":16,"offset":9523102}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 799 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2232,"column":16,"offset":9565544}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 803 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2242,"column":16,"offset":9611601}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 807 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2252,"column":16,"offset":9656235}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 811 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2266,"column":16,"offset":9702869}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 815 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2278,"column":16,"offset":9751117}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 819 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2290,"column":16,"offset":9797783}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 823 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2300,"column":16,"offset":9844510}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 827 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2312,"column":16,"offset":9891609}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 831 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2322,"column":16,"offset":9938001}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 835 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2334,"column":16,"offset":9984282}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 839 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2344,"column":16,"offset":10027729}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 843 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2354,"column":16,"offset":10077995}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 847 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2364,"column":16,"offset":10128245}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 851 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2374,"column":16,"offset":10172107}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 855 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2386,"column":16,"offset":10218293}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 859 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2396,"column":16,"offset":10261309}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 863 0 R 
+21:51:19.681
+Backend
+Log
+ Trying to parse invalid object: {"line":2408,"column":16,"offset":10307878}) 
+21:51:19.681
+Backend
+Log
+ Invalid object ref: 867 0 R 
+21:51:19.865
+Backend
+Log
+ Trying to parse invalid object: {"line":2418,"column":16,"offset":10355854}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 871 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2430,"column":16,"offset":10401367}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 875 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2440,"column":16,"offset":10445825}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 879 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2450,"column":16,"offset":10490472}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 883 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2462,"column":16,"offset":10530897}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 887 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2474,"column":16,"offset":10573673}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 891 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2484,"column":16,"offset":10621281}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 895 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2494,"column":16,"offset":10672252}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 899 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2504,"column":16,"offset":10717427}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 903 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2514,"column":16,"offset":10762586}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 907 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2526,"column":16,"offset":10810065}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 911 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2536,"column":16,"offset":10851816}) 
+21:51:19.920
+Backend
+Log
+ Invalid object ref: 915 0 R 
+21:51:19.920
+Backend
+Log
+ Trying to parse invalid object: {"line":2548,"column":16,"offset":10898288}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 919 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2562,"column":16,"offset":10943048}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 923 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2576,"column":16,"offset":10987811}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 927 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2588,"column":16,"offset":11029132}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 931 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2600,"column":16,"offset":11077525}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 935 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2610,"column":16,"offset":11119740}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 939 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2620,"column":16,"offset":11166597}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 943 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2630,"column":16,"offset":11217038}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 947 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2640,"column":16,"offset":11263144}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 951 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2652,"column":16,"offset":11303508}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 955 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2662,"column":16,"offset":11349118}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 959 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2672,"column":16,"offset":11397815}) 
+21:51:19.921
+Backend
+Log
+ Invalid object ref: 963 0 R 
+21:51:19.921
+Backend
+Log
+ Trying to parse invalid object: {"line":2682,"column":16,"offset":11439823}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 967 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2692,"column":16,"offset":11483418}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 971 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2702,"column":16,"offset":11529909}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 975 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2712,"column":16,"offset":11578894}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 979 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2726,"column":16,"offset":11624506}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 983 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2738,"column":16,"offset":11670961}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 987 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2748,"column":16,"offset":11715448}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 991 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2760,"column":16,"offset":11757135}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 995 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2774,"column":16,"offset":11801016}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 999 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2784,"column":16,"offset":11847334}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1003 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2794,"column":16,"offset":11894161}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1007 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2820,"column":16,"offset":11977717}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1017 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2832,"column":16,"offset":12024292}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1021 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2844,"column":16,"offset":12065699}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1025 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2854,"column":16,"offset":12098466}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1029 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2872,"column":16,"offset":12584274}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1036 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2880,"column":16,"offset":12584514}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1037 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2886,"column":16,"offset":12584979}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1038 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2896,"column":16,"offset":12585316}) 
+21:51:19.922
+Backend
+Log
+ Invalid object ref: 1039 0 R 
+21:51:19.922
+Backend
+Log
+ Trying to parse invalid object: {"line":2914,"column":16,"offset":12604902}) 
+21:51:24.457
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:24.460
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:24.460
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:25.937
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:27.243
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:28.233
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:29.190
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:48.109
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:53.538
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:53.565
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:53.584
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:53.584
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:54.882
+App
+Warning
+ Warning: Dependent image isn't ready yet 
+21:51:55.869
+App
+Warning
+ Warning: Dependent image isn't ready yet 

@@ -2,7 +2,25 @@ export type LangCode = 'en' | 'bn';
 export type ViewMode = 'pdf' | 'text';
 export type PaperTone = 'paper' | 'sepia' | 'night';
 export type BookmarkColor = 'indigo' | 'amber' | 'emerald' | 'rose';
-export type NavSection = 'library' | 'bookmarked' | 'catalog';
+export type NavSection = 'library' | 'bookmarked' | 'catalog' | 'author' | 'admin' | 'account';
+
+export type UserRole = 'user' | 'author' | 'admin';
+export type DocumentVisibility = 'public' | 'private';
+export type ApprovalStatus = 'approved' | 'pending' | 'rejected';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
+  bio: string;
+  created_at: string;
+  last_active_at: string;
+}
 
 export interface SuggestedBookmark {
   page: number;
@@ -34,9 +52,102 @@ export interface PdfDocumentRecord {
   reader_font_size: number;
   view_mode: ViewMode;
   ai_summary: string | null;
+  owner_id: string | null;
+  owner_role: 'system' | UserRole;
+  visibility: DocumentVisibility;
+  approval_status: ApprovalStatus;
+  rejection_reason: string;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
+  unique_readers?: number;
+  total_opens?: number;
+  avg_progress_pct?: number;
   created_at: string;
   updated_at: string;
   bookmark_count?: number;
+}
+
+export interface AuthorDashboardData {
+  summary: {
+    totalBooks: number;
+    approvedBooks: number;
+    pendingBooks: number;
+    rejectedBooks: number;
+    totalReaders: number;
+    totalOpens: number;
+    avgProgressPct: number;
+  };
+  books: PdfDocumentRecord[];
+  recentReaders: Array<{
+    document_id: string;
+    document_title: string;
+    reader_name: string;
+    polytechnic: string;
+    semester: string;
+    last_page: number;
+    max_page_reached: number;
+    page_count: number;
+    last_read_at: string;
+  }>;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
+  books_read_count: number;
+  pages_read_total: number;
+  uploaded_books_count: number;
+  created_at: string;
+  last_active_at: string;
+}
+
+export interface AdminAuthorSummary {
+  id: string;
+  name: string;
+  email: string;
+  bio: string;
+  total_books: number;
+  approved_books: number;
+  pending_books: number;
+  rejected_books: number;
+  total_readers: number;
+  total_opens: number;
+  created_at: string;
+}
+
+export interface AdminDashboardData {
+  metrics: {
+    totalUsers: number;
+    totalAuthors: number;
+    totalDocuments: number;
+    pendingApprovals: number;
+    activeReaders: number;
+    totalReadOpens: number;
+    publicUserBooks: number;
+  };
+  pendingBooks: PdfDocumentRecord[];
+  users: AdminUserSummary[];
+  authors: AdminAuthorSummary[];
+  allBooks: PdfDocumentRecord[];
+  recentActivity: Array<{
+    document_id: string;
+    document_title: string;
+    reader_name: string;
+    reader_role: string;
+    polytechnic: string;
+    semester: string;
+    last_page: number;
+    page_count: number;
+    last_read_at: string;
+  }>;
 }
 
 export interface BookmarkRecord {

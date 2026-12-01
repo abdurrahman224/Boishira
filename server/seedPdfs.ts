@@ -7,6 +7,8 @@ import {
   countLibraryDocuments,
   createBookmark,
   createDocument,
+  getDocumentById,
+  updateDocument,
 } from './db.ts';
 
 interface SeedBookPage {
@@ -21,6 +23,10 @@ interface SeedBookSpec {
   category: string;
   description: string;
   filename: string;
+  polytechnic?: string;
+  department?: string;
+  semester?: string;
+  batch?: string;
   is_starred?: number;
   initialBookmarks?: Array<{ page: number; label: string; note: string; color: 'indigo' | 'amber' | 'emerald' | 'rose' }>;
   pages: SeedBookPage[];
@@ -34,6 +40,10 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Technology',
     description: 'A practical engineering field guide covering Git branching workflows, code review etiquette, and sustainable team stewardship.',
     filename: 'open-source-collaboration-handbook.pdf',
+    polytechnic: 'Dhaka Polytechnic Institute',
+    department: 'Computer Science & Technology',
+    semester: '4th Semester',
+    batch: '2023-24',
     is_starred: 1,
     initialBookmarks: [
       { page: 1, label: 'Core Collaboration Principles', note: 'Overview of team collaboration and transparency.', color: 'indigo' },
@@ -87,6 +97,10 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Engineering',
     description: 'Patterns for scalable React 19 interfaces, strict TypeScript boundaries, predictable state management, and fast browser rendering.',
     filename: 'modern-react-typescript-architecture.pdf',
+    polytechnic: 'Chattogram Polytechnic Institute',
+    department: 'Computer Science & Technology',
+    semester: '5th Semester',
+    batch: '2023-24',
     initialBookmarks: [
       { page: 2, label: 'Type-Safe State Boundaries', note: 'Discriminated unions for async loading/error states.', color: 'amber' },
     ],
@@ -128,6 +142,10 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Engineering',
     description: 'Essential guide to relational modeling, foreign key integrity, B-tree indexing, parameterized queries, and schema migrations.',
     filename: 'principles-of-sql-craft.pdf',
+    polytechnic: 'Rajshahi Polytechnic Institute',
+    department: 'Computer Science & Technology',
+    semester: '4th Semester',
+    batch: '2023-24',
     pages: [
       {
         heading: 'Chapter 1: Relational Modeling & Normalization',
@@ -208,6 +226,10 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Science',
     description: 'Concise primer on vector spaces, numerical stability, information theory, and practical retrieval over long documents.',
     filename: 'scientific-computing-ai-systems.pdf',
+    polytechnic: 'Khulna Polytechnic Institute',
+    department: 'Electrical Technology',
+    semester: '3rd Semester',
+    batch: '2024-25',
     pages: [
       {
         heading: '1. Vectors, Matrices, and Document Representations',
@@ -416,6 +438,21 @@ async function generatePdfFile(spec: SeedBookSpec, outPath: string): Promise<{ s
 export async function ensureSeedLibrary(): Promise<void> {
   const existingCount = countLibraryDocuments();
   if (existingCount > 0) {
+    for (const book of SEED_BOOKS) {
+      const existing = getDocumentById(book.id);
+      if (
+        existing &&
+        !existing.semester &&
+        (book.polytechnic || book.department || book.semester || book.batch)
+      ) {
+        updateDocument(book.id, {
+          polytechnic: book.polytechnic ?? '',
+          department: book.department ?? '',
+          semester: book.semester ?? '',
+          batch: book.batch ?? '',
+        });
+      }
+    }
     return;
   }
 
@@ -434,6 +471,13 @@ export async function ensureSeedLibrary(): Promise<void> {
       page_count: pageCount,
       source_type: 'library',
       is_starred: book.is_starred ?? 0,
+      owner_role: 'system',
+      visibility: 'public',
+      approval_status: 'approved',
+      polytechnic: book.polytechnic ?? '',
+      department: book.department ?? '',
+      semester: book.semester ?? '',
+      batch: book.batch ?? '',
     });
 
     if (book.initialBookmarks) {

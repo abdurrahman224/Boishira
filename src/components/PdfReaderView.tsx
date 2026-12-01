@@ -35,7 +35,7 @@ import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/types/src/display/api';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { COPY } from '../i18n';
-import { apiFetchJson, parseSafeJson } from '../utils/api';
+import { apiFetchJson, authFetch, getAuthToken, parseSafeJson } from '../utils/api';
 import type {
   AiAnalysisResult,
   AiMessageRecord,
@@ -518,8 +518,16 @@ export function PdfReaderView({
     setPdfError('');
     extractedPageSetRef.current = new Set();
 
+    const origin = window.location.origin;
+    const token = getAuthToken();
     const loadingTask = getDocument({
       url: `/api/documents/${doc.id}/file`,
+      httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+      wasmUrl: `${origin}/pdfjs/wasm/`,
+      cMapUrl: `${origin}/pdfjs/cmaps/`,
+      cMapPacked: true,
+      standardFontDataUrl: `${origin}/pdfjs/standard_fonts/`,
+      iccUrl: `${origin}/pdfjs/iccs/`,
       disableRange: true,
       disableStream: false,
       disableAutoFetch: false,
@@ -528,6 +536,19 @@ export function PdfReaderView({
     loadingTask.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
       if (!active || !total || total <= 0) return;
       setPdfLoadProgress(Math.min(100, Math.round((loaded / total) * 100)));
+    };
+
+    const pendingBatch: ExtractedPageText[] = [];
+    const flushPendingBatch = () => {
+      if (!active || pendingBatch.length === 0) return;
+      const chunk = pendingBatch.splice(0, pendingBatch.length);
+      setExtractedPages((prev) => {
+        const map = new Map<number, ExtractedPageText>(prev.map((item) => [item.pageNumber, item]));
+        for (const entry of chunk) {
+          map.set(entry.pageNumber, entry);
+        }
+        return Array.from(map.values()).sort((a, b) => a.pageNumber - b.pageNumber);
+      });
     };
 
     const extractPageIntoState = async (pdf: PDFDocumentProxy, pageNum: number) => {
@@ -550,17 +571,11 @@ export function PdfReaderView({
                 rawText: grouped.rawText,
               };
 
-        setExtractedPages((prev) => {
-          const rest = prev.filter((item) => item.pageNumber !== pageNum);
-          return [...rest, nextEntry].sort((a, b) => a.pageNumber - b.pageNumber);
-        });
+        pendingBatch.push(nextEntry);
       } catch {
         const savedOcr = initialOcrMapRef.current.get(pageNum);
         if (savedOcr) {
-          setExtractedPages((prev) => {
-            if (prev.some((item) => item.pageNumber === pageNum)) return prev;
-            return [...prev, savedOcr].sort((a, b) => a.pageNumber - b.pageNumber);
-          });
+          pendingBatch.push(savedOcr);
         }
       }
     };
@@ -620,15 +635,19 @@ export function PdfReaderView({
           // optional
         }
 
-        // Wait briefly so visible pages render first, then extract text gently in the background without choking the worker
-        await new Promise((r) => setTimeout(r, 350));
+        // Wait briefly so visible pages render first, then extract text gently in batches without choking the worker or React
+        await new Promise((r) => setTimeout(r, 400));
         for (let p = 1; p <= pdf.numPages; p++) {
           if (!active) return;
           await extractPageIntoState(pdf, p);
+          if (pendingBatch.length >= 12) {
+            flushPendingBatch();
+          }
           if (p % 2 === 0) {
             await new Promise((r) => setTimeout(r, 35));
           }
         }
+        flushPendingBatch();
       })
       .catch((err) => {
         if (!active) return;
@@ -673,7 +692,7 @@ export function PdfReaderView({
 
   useEffect(() => {
     const handlePageHide = () => {
-      void fetch(`/api/documents/${doc.id}`, {
+      void authFetch(`/api/documents/${doc.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(latestProgressRef.current),
@@ -957,7 +976,7 @@ export function PdfReaderView({
       });
 
       try {
-        const res = await fetch(`/api/documents/${doc.id}/highlights`, {
+        const res = await authFetch(`/api/documents/${doc.id}/highlights`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1115,7 +1134,7 @@ export function PdfReaderView({
     );
     if (highlightId.startsWith('temp-')) return;
 
-    await fetch(`/api/highlights/${highlightId}`, {
+    await authFetch(`/api/highlights/${highlightId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
@@ -1126,7 +1145,7 @@ export function PdfReaderView({
     setActiveHighlightBar((prev) => (prev?.highlightId === highlightId ? null : prev));
     setHighlights((prev) => prev.filter((h) => h.id !== highlightId));
     if (highlightId.startsWith('temp-')) return;
-    await fetch(`/api/highlights/${highlightId}`, { method: 'DELETE' });
+    await authFetch(`/api/highlights/${highlightId}`, { method: 'DELETE' });
   };
 
   const handleAddCustomColor = (hex: string) => {
@@ -1150,7 +1169,7 @@ export function PdfReaderView({
       );
       if (alreadyExists) return;
 
-      const res = await fetch(`/api/documents/${doc.id}/bookmarks`, {
+      const res = await authFetch(`/api/documents/${doc.id}/bookmarks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1265,7 +1284,7 @@ export function PdfReaderView({
         await page.render({ canvas: offscreen, canvasContext: ctx, viewport }).promise;
         const imageDataUrl = offscreen.toDataURL('image/jpeg', 0.85);
 
-        const res = await fetch('/api/ai/ocr-page', {
+        const res = await authFetch('/api/ai/ocr-page', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ documentId: doc.id, pageNumber: targetPage, imageDataUrl }),
@@ -1287,17 +1306,6 @@ export function PdfReaderView({
       }
     },
     [currentPage, doc.id, ocrLoadingPage, pdfProxy]
-  );
-
-  const handleOpenImageTextSheet = useCallback(
-    async (pageNumber: number) => {
-      setImageTextSheetPage(pageNumber);
-      const existing = extractedPages.find((p) => p.pageNumber === pageNumber);
-      if (!existing || !existing.rawText.trim()) {
-        await handleExtractPageWithAi(pageNumber);
-      }
-    },
-    [extractedPages, handleExtractPageWithAi]
   );
 
   const handleCopyCurrentPage = async () => {
@@ -1364,7 +1372,7 @@ export function PdfReaderView({
 
   const handleQuickSaveSuggestedBookmark = async (page: number, title: string, reason: string) => {
     const validPage = Math.max(1, Math.min(numPages, page));
-    const res = await fetch(`/api/documents/${doc.id}/bookmarks`, {
+    const res = await authFetch(`/api/documents/${doc.id}/bookmarks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1384,7 +1392,7 @@ export function PdfReaderView({
   };
 
   const handleDeleteBookmark = async (bookmarkId: string) => {
-    const res = await fetch(`/api/bookmarks/${bookmarkId}`, { method: 'DELETE' });
+    const res = await authFetch(`/api/bookmarks/${bookmarkId}`, { method: 'DELETE' });
     if (res.ok) {
       setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
     }
@@ -1452,7 +1460,7 @@ export function PdfReaderView({
   };
 
   const handleClearChat = async () => {
-    const res = await fetch(`/api/documents/${doc.id}/ai-messages`, { method: 'DELETE' });
+    const res = await authFetch(`/api/documents/${doc.id}/ai-messages`, { method: 'DELETE' });
     if (res.ok) setMessages([]);
   };
 
@@ -2389,13 +2397,11 @@ export function PdfReaderView({
                   searchTerm={searchTerm}
                   pageWordLabel={t.pageWord}
                   areaLabel={t.areaLabel}
-                  extractCopyLabel={t.extractCopyFromImage}
                   pinchActiveRef={pinchRef}
                   onPageSizeMeasured={handlePageSizeMeasured}
                   onSaveHighlight={saveHighlight}
                   onOpenHighlightBar={handleOpenHighlightBarFromPage}
                   onSelectionSnapshot={handleSelectionSnapshot}
-                  onOpenImageTextSheet={(pgNum) => void handleOpenImageTextSheet(pgNum)}
                 />
               ))}
             </div>

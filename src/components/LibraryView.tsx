@@ -1,39 +1,63 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  Camera,
+  Check,
   FileText,
   Globe,
+  GraduationCap,
   ImagePlus,
   Link2,
+  Lock,
+  LogIn,
   Moon,
+  PenTool,
   Search,
+  ShieldCheck,
+  Sparkles,
   Star,
   Sun,
   Trash2,
+  Upload,
   UploadCloud,
+  User,
   X,
 } from 'lucide-react';
+import {
+  BATCH_OPTIONS,
+  DEPARTMENT_OPTIONS,
+  POLYTECHNIC_OPTIONS,
+  SEMESTER_OPTIONS,
+  getAcademicMatchScore,
+  type AcademicProfile,
+} from '../constants/academics';
 import { COPY } from '../i18n';
-import type { LangCode, NavSection, PdfDocumentRecord } from '../types';
+import type { LangCode, NavSection, PdfDocumentRecord, UserProfile } from '../types';
 
 interface LibraryViewProps {
   lang: LangCode;
   darkMode: boolean;
   activeNav: NavSection;
+  user: UserProfile | null;
   documents: PdfDocumentRecord[];
   loading: boolean;
   searchQuery: string;
   selectedCategory: string;
   onSearchChange: (q: string) => void;
   onSelectCategory: (cat: string) => void;
+  onSelectNav: (nav: NavSection) => void;
   onToggleLang: () => void;
   onToggleDarkMode: () => void;
+  onOpenAuth: () => void;
+  onSaveAcademicProfile: (profile: AcademicProfile) => Promise<void>;
   onOpenDocument: (doc: PdfDocumentRecord) => void;
   onRenameDocument: (doc: PdfDocumentRecord, title: string) => Promise<void>;
   onToggleStar: (doc: PdfDocumentRecord) => Promise<void>;
+  onToggleVisibility: (doc: PdfDocumentRecord) => Promise<void>;
   onDeleteDocument: (doc: PdfDocumentRecord) => Promise<void>;
-  onUploadFile: (file: File) => Promise<void>;
-  onOpenImagesModal: (files?: File[]) => void;
+  onUploadFile: (file: File) => void;
+  onTriggerUpload: () => void;
+  onOpenImagesModal: (files?: File[], mode?: 'upload' | 'camera') => void;
   onOpenImportUrl: () => void;
 }
 
@@ -49,19 +73,25 @@ export function LibraryView({
   lang,
   darkMode,
   activeNav,
+  user,
   documents,
   loading,
   searchQuery,
   selectedCategory,
   onSearchChange,
   onSelectCategory,
+  onSelectNav,
   onToggleLang,
   onToggleDarkMode,
+  onOpenAuth,
+  onSaveAcademicProfile,
   onOpenDocument,
   onRenameDocument,
   onToggleStar,
+  onToggleVisibility,
   onDeleteDocument,
   onUploadFile,
+  onTriggerUpload,
   onOpenImagesModal,
   onOpenImportUrl,
 }: LibraryViewProps) {
@@ -70,7 +100,25 @@ export function LibraryView({
   const [editingDocId, setEditingDocId] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savedProfileFlash, setSavedProfileFlash] = useState(false);
   const titleClickTimerRef = useRef<number | null>(null);
+
+  const [academicFilter, setAcademicFilter] = useState<AcademicProfile>({
+    polytechnic: user?.polytechnic || '',
+    department: user?.department || '',
+    semester: user?.semester || '',
+    batch: user?.batch || '',
+  });
+
+  useEffect(() => {
+    setAcademicFilter({
+      polytechnic: user?.polytechnic || '',
+      department: user?.department || '',
+      semester: user?.semester || '',
+      batch: user?.batch || '',
+    });
+  }, [user?.id, user?.polytechnic, user?.department, user?.semester, user?.batch]);
 
   const commitRename = async (doc: PdfDocumentRecord) => {
     const trimmed = titleDraft.trim();
@@ -86,7 +134,7 @@ export function LibraryView({
     { key: 'Free', label: t.freeCategory },
   ];
 
-  const handleDrop = async (e: React.DragEvent<HTMLElement>) => {
+  const handleDrop = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     setIsDragging(false);
     const files = Array.from(e.dataTransfer.files ?? []);
@@ -100,11 +148,62 @@ export function LibraryView({
       return;
     }
 
-    await onUploadFile(files[0]);
+    onUploadFile(files[0]);
   };
 
   const showEmptyBookmarked = activeNav === 'bookmarked' || selectedCategory === 'Bookmarked';
   const showEmptyUploaded = selectedCategory === 'Uploaded';
+  const inFreeCatalogView = activeNav === 'catalog' || selectedCategory === 'Free';
+
+  const hasActiveAcademicProfile = Boolean(
+    academicFilter.polytechnic ||
+      academicFilter.department ||
+      academicFilter.semester ||
+      academicFilter.batch
+  );
+
+  const profileDirty = Boolean(
+    user &&
+      (academicFilter.polytechnic !== (user.polytechnic || '') ||
+        academicFilter.department !== (user.department || '') ||
+        academicFilter.semester !== (user.semester || '') ||
+        academicFilter.batch !== (user.batch || ''))
+  );
+
+  const handleSaveAcademic = async () => {
+    if (!user) return;
+    setSavingProfile(true);
+    try {
+      await onSaveAcademicProfile(academicFilter);
+      setSavedProfileFlash(true);
+      window.setTimeout(() => setSavedProfileFlash(false), 2200);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const suggestedMatches = useMemo(() => {
+    if (!hasActiveAcademicProfile) return [];
+    const results: Array<{
+      doc: PdfDocumentRecord;
+      score: number;
+      reasons: Array<'sameBatchSemester' | 'samePolytechnic' | 'sameSemester' | 'sameDepartment'>;
+    }> = [];
+
+    for (const doc of documents) {
+      if (doc.visibility !== 'public' || doc.approval_status !== 'approved') continue;
+      const { score, reasons } = getAcademicMatchScore(doc, academicFilter);
+      if (score > 0) {
+        results.push({ doc, score, reasons });
+      }
+    }
+    return results.sort((a, b) => b.score - a.score);
+  }, [documents, academicFilter, hasActiveAcademicProfile]);
+
+  const suggestedIds = useMemo(
+    () => new Set(suggestedMatches.map((m) => m.doc.id)),
+    [suggestedMatches]
+  );
 
   const uploadedDocs = documents.filter((d) => d.source_type !== 'library');
   const libraryDocs = documents.filter((d) => d.source_type === 'library');
@@ -114,13 +213,52 @@ export function LibraryView({
     uploadedDocs.length > 0 &&
     libraryDocs.length > 0;
 
-  const renderBookCard = (doc: PdfDocumentRecord) => {
+  const canManageDoc = (doc: PdfDocumentRecord): boolean => {
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    return doc.owner_id !== null && doc.owner_id === user.id;
+  };
+
+  const formatMatchReasons = (
+    reasons: Array<'sameBatchSemester' | 'samePolytechnic' | 'sameSemester' | 'sameDepartment'>
+  ): string => {
+    const map = {
+      sameBatchSemester: t.matchSameBatchSemester,
+      sameSemester: t.matchSameSemester,
+      samePolytechnic: t.matchSamePolytechnic,
+      sameDepartment: t.matchSameDepartment,
+    };
+    return reasons.map((r) => map[r]).join(' · ');
+  };
+
+  const renderBookCard = (doc: PdfDocumentRecord, matchNote?: string) => {
     const clothClass = BOOK_CLOTH_PALETTE[doc.category] ?? 'bg-[#383A4E]';
     const bookmarkCount = Number(doc.bookmark_count ?? 0);
     const totalPages = Math.max(1, doc.page_count || 1);
     const currentReadPage = Math.max(1, Math.min(totalPages, doc.last_page || 1));
     const readPct = Math.min(100, Math.round((currentReadPage / totalPages) * 100));
     const isConfirmingDelete = confirmDeleteId === doc.id;
+    const ownerEditable = canManageDoc(doc);
+    const canToggleVis =
+      doc.source_type !== 'library' &&
+      ownerEditable &&
+      (doc.owner_role === 'user' || user?.role === 'admin');
+
+    const academicLine = [doc.semester, doc.batch, doc.polytechnic].filter(Boolean).join(' · ');
+    const visibilityStatusLine =
+      doc.source_type === 'library'
+        ? t.freeCategory
+        : doc.approval_status === 'pending'
+        ? t.statusPending
+        : doc.approval_status === 'rejected'
+        ? t.statusRejected
+        : doc.visibility === 'private'
+        ? lang === 'bn'
+          ? 'প্রাইভেট'
+          : 'Private'
+        : lang === 'bn'
+        ? 'পাবলিক'
+        : 'Public';
 
     return (
       <article
@@ -144,9 +282,9 @@ export function LibraryView({
           }}
           className={`relative flex h-48 w-full flex-col justify-between p-5 text-left text-[#FAF7F2] transition-opacity hover:opacity-95 cursor-pointer ${clothClass}`}
         >
-          <div className="flex items-center justify-between text-[11px] font-medium opacity-80">
-            <span>{doc.category}</span>
-            <span className="font-mono-tabular">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-medium opacity-80">
+            <span className="truncate">{doc.category}</span>
+            <span className="shrink-0 font-mono-tabular">
               {doc.page_count} {t.pagesLabel}
             </span>
           </div>
@@ -175,9 +313,13 @@ export function LibraryView({
               />
             ) : (
               <h3
-                title={t.doubleClickToRename}
+                title={ownerEditable ? t.doubleClickToRename : doc.title}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (!ownerEditable) {
+                    onOpenDocument(doc);
+                    return;
+                  }
                   if (titleClickTimerRef.current) {
                     window.clearTimeout(titleClickTimerRef.current);
                   }
@@ -187,6 +329,7 @@ export function LibraryView({
                   }, 220);
                 }}
                 onDoubleClick={(e) => {
+                  if (!ownerEditable) return;
                   e.stopPropagation();
                   if (titleClickTimerRef.current) {
                     window.clearTimeout(titleClickTimerRef.current);
@@ -212,9 +355,36 @@ export function LibraryView({
           </div>
         </div>
 
+        {/* Clean unboxed academic & visibility metadata strip */}
+        {(academicLine || matchNote || doc.source_type !== 'library') && (
+          <div className="border-b border-[#E5DFD3]/70 px-4 py-2 text-[11px] leading-snug text-[#6E675F] dark:border-[#2E2A24]/70 dark:text-[#A8A095]">
+            {matchNote && (
+              <div className="font-semibold text-[#234E3E] dark:text-[#6EE7B7] truncate">
+                {matchNote}
+              </div>
+            )}
+            <div className="truncate">
+              <span
+                className={
+                  doc.approval_status === 'pending'
+                    ? 'font-semibold text-[#B45309] dark:text-amber-400'
+                    : doc.approval_status === 'rejected'
+                    ? 'font-semibold text-red-700 dark:text-red-400'
+                    : doc.visibility === 'public'
+                    ? 'font-medium text-[#234E3E] dark:text-[#6EE7B7]'
+                    : 'font-medium text-[#6E675F] dark:text-[#A8A095]'
+                }
+              >
+                {visibilityStatusLine}
+              </span>
+              {academicLine ? ` · ${academicLine}` : ''}
+            </div>
+          </div>
+        )}
+
         {/* Reading Progress & Actions Footer */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs text-[#6E675F] dark:text-[#A8A095]">
-          <div className="flex min-w-0 items-center gap-2.5 font-mono-tabular">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-[#6E675F] dark:text-[#A8A095]">
+          <div className="flex min-w-0 items-center gap-2.5 font-mono-tabular tabular-nums">
             <span className="truncate" title={`${t.readProgressLabel}: ${currentReadPage}/${totalPages}`}>
               {t.readProgressLabel}: {currentReadPage}/{totalPages} ({readPct}%)
             </span>
@@ -250,6 +420,34 @@ export function LibraryView({
               </div>
             ) : (
               <>
+                {canToggleVis && (
+                  <button
+                    type="button"
+                    onClick={() => void onToggleVisibility(doc)}
+                    title={
+                      doc.visibility === 'public'
+                        ? lang === 'bn'
+                          ? 'প্রাইভেট করুন'
+                          : 'Make Private'
+                        : lang === 'bn'
+                        ? 'পাবলিক করুন'
+                        : 'Make Public'
+                    }
+                    aria-label={doc.visibility === 'public' ? t.visibilityPublic : t.visibilityPrivate}
+                    className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                      doc.visibility === 'public'
+                        ? 'text-[#234E3E] hover:bg-[#EEF4F0] dark:text-[#6EE7B7] dark:hover:bg-[#1E2E26]'
+                        : 'text-[#8A8277] hover:bg-[#EFECE4] hover:text-[#1E1B18] dark:hover:bg-[#2A2620]'
+                    }`}
+                  >
+                    {doc.visibility === 'public' ? (
+                      <Globe className="h-3.5 w-3.5" />
+                    ) : (
+                      <Lock className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => void onToggleStar(doc)}
@@ -264,7 +462,7 @@ export function LibraryView({
                   <Star className="h-3.5 w-3.5" fill={doc.is_starred ? 'currentColor' : 'none'} />
                 </button>
 
-                {doc.source_type !== 'library' && (
+                {doc.source_type !== 'library' && ownerEditable && (
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteId(doc.id)}
@@ -296,7 +494,7 @@ export function LibraryView({
       onDrop={handleDrop}
       className="relative mx-auto min-h-[calc(100vh-3.5rem)] max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8"
     >
-      {/* Drag-and-drop overlay (only visible while dragging a file) */}
+      {/* Drag-and-drop overlay */}
       {isDragging && (
         <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#1E1B18]/40 backdrop-blur-xs">
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-[#FCFBF8] bg-[#234E3E] px-10 py-8 text-[#FCFBF8] shadow-xl">
@@ -306,7 +504,99 @@ export function LibraryView({
         </div>
       )}
 
-      {/* Minimal Toolbar */}
+      {/* Role & Account Context Strip (also handles mobile navigation cleanly) */}
+      <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5DFD3] bg-[#FCFBF8] px-4 py-3 text-xs dark:border-[#2E2A24] dark:bg-[#1C1A17]">
+        {user ? (
+          <div className="flex flex-wrap items-center gap-2 text-[#1E1B18] dark:text-[#EFECE6]">
+            {user.role === 'admin' ? (
+              <ShieldCheck className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
+            ) : user.role === 'author' ? (
+              <PenTool className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
+            ) : (
+              <GraduationCap className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
+            )}
+            <span className="font-semibold">{user.name}</span>
+            <span className="text-[#8A8277]">·</span>
+            <span className="font-medium text-[#234E3E] dark:text-[#6EE7B7]">
+              {user.role === 'admin'
+                ? t.roleAdminLabel
+                : user.role === 'author'
+                ? t.roleAuthorLabel
+                : t.roleUserLabel}
+            </span>
+            {(user.polytechnic || user.semester || user.batch) && (
+              <>
+                <span className="text-[#8A8277]">·</span>
+                <span className="text-[#6E675F] dark:text-[#A8A095]">
+                  {[user.polytechnic, user.semester, user.batch].filter(Boolean).join(' · ')}
+                </span>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 text-[#6E675F] dark:text-[#A8A095]">
+            <User className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
+            <span>
+              {lang === 'bn'
+                ? 'শিক্ষার্থী, লেখক (অথর) বা অ্যাডমিন হিসেবে লগইন করে বই আপলোড ও সেমিস্টার সাজেশন ব্যবহার করুন।'
+                : 'Sign in as Student, Author, or Admin to upload PDFs, toggle Public/Private books, and manage catalogs.'}
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {user?.role === 'author' && (
+            <button
+              type="button"
+              onClick={() => onSelectNav('author')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#EEF4F0] px-3 font-semibold text-[#234E3E] hover:bg-[#DDEAE2] dark:bg-[#1E2E26] dark:text-[#6EE7B7] cursor-pointer"
+            >
+              <PenTool className="h-3.5 w-3.5" />
+              <span>{t.navAuthor}</span>
+            </button>
+          )}
+          {user?.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => onSelectNav('admin')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#EEF4F0] px-3 font-semibold text-[#234E3E] hover:bg-[#DDEAE2] dark:bg-[#1E2E26] dark:text-[#6EE7B7] cursor-pointer"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{t.navAdmin}</span>
+            </button>
+          )}
+          {user ? (
+            <>
+              <button
+                type="button"
+                onClick={onTriggerUpload}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5DFD3] px-3 font-medium text-[#1E1B18] hover:bg-[#EFECE4] md:hidden dark:border-[#2E2A24] dark:text-[#EFECE6] cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>{t.uploadPdf}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectNav('account')}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E5DFD3] px-3 font-medium text-[#1E1B18] hover:bg-[#EFECE4] dark:border-[#2E2A24] dark:text-[#EFECE6] dark:hover:bg-[#27231E] cursor-pointer"
+              >
+                <span>{t.navAccount}</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#234E3E] px-3.5 font-semibold text-[#FCFBF8] hover:bg-[#1B3D30] cursor-pointer"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>{t.signInCta}</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Main Library Toolbar */}
       <section className="flex flex-col gap-3 border-b border-[#E5DFD3] pb-5 dark:border-[#2E2A24] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative w-full sm:w-64">
@@ -323,7 +613,7 @@ export function LibraryView({
             />
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-[#EBE6DC] p-1 dark:bg-[#23201B]">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#EBE6DC] p-1 dark:bg-[#23201B]">
             {filters.map((f) => {
               const active = selectedCategory === f.key;
               return (
@@ -347,7 +637,16 @@ export function LibraryView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onOpenImagesModal()}
+            onClick={() => onOpenImagesModal(undefined, 'camera')}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#234E3E] px-3 text-xs font-semibold text-[#FCFBF8] transition-colors hover:bg-[#1B3D30] whitespace-nowrap cursor-pointer"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>{t.cameraToBook}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenImagesModal(undefined, 'upload')}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#234E3E]/30 bg-[#EEF4F0] px-3 text-xs font-semibold text-[#234E3E] transition-colors hover:bg-[#DDEAE2] dark:border-[#3D7A62]/50 dark:bg-[#1E2E26] dark:text-[#6EE7B7] whitespace-nowrap cursor-pointer"
           >
             <ImagePlus className="h-3.5 w-3.5" />
@@ -383,8 +682,102 @@ export function LibraryView({
         </div>
       </section>
 
+      {/* Polytechnic / Department / Semester / Batch Selector for Cross-Polytechnic Suggestions */}
+      {(inFreeCatalogView || selectedCategory === 'All') && (
+        <section className="mt-5 rounded-xl border border-[#E5DFD3] bg-[#FCFBF8] p-4 dark:border-[#2E2A24] dark:bg-[#1C1A17]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#1E1B18] dark:text-[#EFECE6]">
+              <GraduationCap className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
+              <span>{t.academicFilterTitle}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {savedProfileFlash && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#234E3E] dark:text-[#6EE7B7]">
+                  <Check className="h-3.5 w-3.5" />
+                  {t.accountSavedNotice}
+                </span>
+              )}
+              {user && profileDirty && (
+                <button
+                  type="button"
+                  disabled={savingProfile}
+                  onClick={() => void handleSaveAcademic()}
+                  className="rounded-lg bg-[#234E3E] px-3 py-1.5 text-[11px] font-semibold text-[#FCFBF8] hover:bg-[#1B3D30] disabled:opacity-60 cursor-pointer"
+                >
+                  {t.saveAcademicProfile}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <select
+              value={academicFilter.polytechnic}
+              onChange={(e) =>
+                setAcademicFilter((p) => ({ ...p, polytechnic: e.target.value }))
+              }
+              aria-label={t.polytechnicLabel}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.polytechnicLabel}: {t.anyOption}</option>
+              {POLYTECHNIC_OPTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={academicFilter.department}
+              onChange={(e) =>
+                setAcademicFilter((p) => ({ ...p, department: e.target.value }))
+              }
+              aria-label={t.departmentLabel}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.departmentLabel}: {t.anyOption}</option>
+              {DEPARTMENT_OPTIONS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={academicFilter.semester}
+              onChange={(e) =>
+                setAcademicFilter((p) => ({ ...p, semester: e.target.value }))
+              }
+              aria-label={t.semesterLabel}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.semesterLabel}: {t.anyOption}</option>
+              {SEMESTER_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={academicFilter.batch}
+              onChange={(e) => setAcademicFilter((p) => ({ ...p, batch: e.target.value }))}
+              aria-label={t.batchLabel}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.batchLabel}: {t.anyOption}</option>
+              {BATCH_OPTIONS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+        </section>
+      )}
+
       {/* Book Grid */}
-      <section className="mt-7 space-y-8">
+      <section className="mt-7 space-y-9">
         {loading ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {[1, 2, 3, 4].map((n) => (
@@ -405,30 +798,68 @@ export function LibraryView({
                   : t.emptyLibraryTitle}
             </p>
           </div>
-        ) : splitBySection ? (
-          <>
-            <div>
-              <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
-                {t.uploadedSectionTitle} ({uploadedDocs.length})
-              </h2>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {uploadedDocs.map(renderBookCard)}
-              </div>
-            </div>
-
-            <div>
-              <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
-                {t.freeCatalogTitle} ({libraryDocs.length})
-              </h2>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {libraryDocs.map(renderBookCard)}
-              </div>
-            </div>
-          </>
         ) : (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {documents.map(renderBookCard)}
-          </div>
+          <>
+            {/* Cross-Polytechnic Suggested Books Section */}
+            {suggestedMatches.length > 0 && (inFreeCatalogView || selectedCategory === 'All') && (
+              <div className="rounded-xl border border-[#234E3E]/25 bg-[#EEF4F0]/55 p-5 dark:border-[#3D7A62]/40 dark:bg-[#1E2E26]/40">
+                <div className="mb-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#234E3E] uppercase dark:text-[#6EE7B7]">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {t.suggestedBooksTitle} ({suggestedMatches.length})
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#6E675F] dark:text-[#A8A095]">
+                    {t.suggestedBooksSubtitle}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                  {suggestedMatches.map((m) =>
+                    renderBookCard(m.doc, formatMatchReasons(m.reasons))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {splitBySection ? (
+              <>
+                <div>
+                  <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
+                    {t.uploadedSectionTitle} ({uploadedDocs.length})
+                  </h2>
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                    {uploadedDocs.map((d) => renderBookCard(d))}
+                  </div>
+                </div>
+
+                <div>
+                  <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
+                    {t.freeCatalogTitle} ({libraryDocs.length})
+                  </h2>
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                    {libraryDocs.map((d) => renderBookCard(d))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div>
+                {inFreeCatalogView && suggestedMatches.length > 0 && (
+                  <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
+                    {t.freeCatalogTitle} (
+                    {documents.filter((d) => !suggestedIds.has(d.id)).length})
+                  </h2>
+                )}
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                  {(inFreeCatalogView && suggestedMatches.length > 0
+                    ? documents.filter((d) => !suggestedIds.has(d.id))
+                    : documents
+                  ).map((d) => renderBookCard(d))}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </section>
     </main>

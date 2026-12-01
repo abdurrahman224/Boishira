@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy } from 'lucide-react';
 import { TextLayer } from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/types/src/display/api';
 import type { HighlightRecord, HighlightRect, HighlightStyleType } from '../types';
@@ -18,7 +17,6 @@ interface PdfPageSurfaceProps {
   searchTerm: string;
   pageWordLabel: string;
   areaLabel: string;
-  extractCopyLabel: string;
   pinchActiveRef: React.MutableRefObject<{ startDist: number; startZoom: number } | null>;
   onPageSizeMeasured: (pageNumber: number, size: { width: number; height: number }) => void;
   onSaveHighlight: (
@@ -30,7 +28,6 @@ interface PdfPageSurfaceProps {
   ) => Promise<void>;
   onOpenHighlightBar: (highlightId: string, clientX: number, clientY: number) => void;
   onSelectionSnapshot: () => void;
-  onOpenImageTextSheet: (pageNumber: number) => void;
 }
 
 function mergeLineRects(rects: HighlightRect[]): HighlightRect[] {
@@ -82,13 +79,11 @@ export function PdfPageSurface({
   searchTerm,
   pageWordLabel,
   areaLabel,
-  extractCopyLabel,
   pinchActiveRef,
   onPageSizeMeasured,
   onSaveHighlight,
   onOpenHighlightBar,
   onSelectionSnapshot,
-  onOpenImageTextSheet,
 }: PdfPageSurfaceProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -99,7 +94,6 @@ export function PdfPageSurface({
   const dragPointerIdRef = useRef<number | null>(null);
 
   const [pageSize, setPageSize] = useState(defaultSize);
-  const [hasEmbeddedText, setHasEmbeddedText] = useState(true);
   const [dragBox, setDragBox] = useState<{
     startX: number;
     startY: number;
@@ -193,10 +187,6 @@ export function PdfPageSurface({
         try {
           const textContent = await page.getTextContent();
           if (cancelled) return;
-          const hasTextItems = textContent.items.some(
-            (item) => 'str' in item && typeof item.str === 'string' && item.str.trim().length > 0
-          );
-          setHasEmbeddedText(hasTextItems);
 
           const tl = new TextLayer({
             textContentSource: textContent,
@@ -524,21 +514,6 @@ export function PdfPageSurface({
             }}
             className={`textLayer ${useAreaDraw ? 'pointer-events-none' : ''}`}
           />
-
-          {!hasEmbeddedText && (
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenImageTextSheet(pageNumber);
-              }}
-              className="absolute right-3 bottom-3 z-20 inline-flex items-center gap-1.5 rounded-lg border border-[#DCD5C7] bg-[#FCFBF8]/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#1E1B18] shadow-md backdrop-blur-xs transition-colors hover:bg-[#EEF4F0] hover:text-[#234E3E] dark:border-[#2E2A24] dark:bg-[#1C1A17]/95 dark:text-[#EFECE6] cursor-pointer"
-            >
-              <Copy className="h-3.5 w-3.5 text-[#234E3E] dark:text-[#6EE7B7]" />
-              <span>{extractCopyLabel}</span>
-            </button>
-          )}
         </>
       ) : (
         <div className="flex h-full w-full items-center justify-center font-mono-tabular text-xs text-[#8A8277]">

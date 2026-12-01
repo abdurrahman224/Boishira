@@ -1,3 +1,29 @@
+// Session Bearer token held strictly in JS memory (never localStorage or sessionStorage)
+let inMemoryAuthToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  inMemoryAuthToken = token ? token.trim() : null;
+}
+
+export function getAuthToken(): string | null {
+  return inMemoryAuthToken;
+}
+
+export function withAuthHeaders(headersInit?: HeadersInit): Headers {
+  const headers = new Headers(headersInit);
+  if (inMemoryAuthToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${inMemoryAuthToken}`);
+  }
+  return headers;
+}
+
+export function authFetch(url: string, init?: RequestInit): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    headers: withAuthHeaders(init?.headers),
+  });
+}
+
 export interface SafeJsonResult<T> {
   ok: boolean;
   status: number;
@@ -23,13 +49,14 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
+const WARMUP_DELAYS_MS = [450, 800, 1200, 1600, 2000, 2500, 3000, 3500];
+
 export async function apiFetchJson<T extends { error?: string }>(
   url: string,
   init?: RequestInit,
   options?: { retries?: number }
 ): Promise<T> {
-  const method = (init?.method ?? 'GET').toUpperCase();
-  const maxRetries = options?.retries ?? (method === 'GET' ? 3 : 2);
+  const maxRetries = options?.retries ?? WARMUP_DELAYS_MS.length;
   let lastError: Error = new Error(`Request failed (${url}).`);
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -37,8 +64,10 @@ export async function apiFetchJson<T extends { error?: string }>(
       throw new DOMException('Aborted', 'AbortError');
     }
 
+    const delayMs = WARMUP_DELAYS_MS[Math.min(attempt, WARMUP_DELAYS_MS.length - 1)];
+
     try {
-      const res = await fetch(url, init);
+      const res = await authFetch(url, init);
       const parsed = await parseSafeJson<T>(res);
 
       if (res.ok && parsed.isJson && parsed.data) {
@@ -46,10 +75,9 @@ export async function apiFetchJson<T extends { error?: string }>(
       }
 
       if (res.ok && !parsed.isJson) {
-        // Empty 200/204 or unexpected HTML/text on an API call
         lastError = new Error(`Unexpected response from server (HTTP ${res.status}).`);
         if (attempt < maxRetries) {
-          await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, delayMs));
           continue;
         }
         throw lastError;
@@ -60,7 +88,7 @@ export async function apiFetchJson<T extends { error?: string }>(
         !parsed.isJson && (res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504);
 
       if (isProxyWarmupError && attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, delayMs));
         continue;
       }
 
@@ -70,16 +98,15 @@ export async function apiFetchJson<T extends { error?: string }>(
 
       const fallbackMsg =
         res.status === 404
-          ? 'Server API is starting up or endpoint was not found (HTTP 404). Please try again.'
+          ? 'Server is waking up or endpoint could not be reached (HTTP 404). Please try again in a moment.'
           : `Server returned HTTP ${res.status}.`;
       throw new Error(fallbackMsg);
     } catch (err) {
       if (isAbortError(err)) throw err;
       lastError = err instanceof Error ? err : new Error('Network request failed.');
-      // Only retry network errors or proxy warmup errors
       const retryableNetwork = err instanceof TypeError;
       if (retryableNetwork && attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, delayMs));
         continue;
       }
       throw lastError;

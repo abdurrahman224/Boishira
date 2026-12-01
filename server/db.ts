@@ -13,6 +13,27 @@ db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'author', 'admin')),
+    polytechnic TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    semester TEXT NOT NULL DEFAULT '',
+    batch TEXT NOT NULL DEFAULT '',
+    bio TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    last_active_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -30,8 +51,41 @@ db.exec(`
     reader_font_size INTEGER NOT NULL DEFAULT 17,
     view_mode TEXT NOT NULL DEFAULT 'pdf' CHECK (view_mode IN ('pdf', 'text')),
     ai_summary TEXT,
+    owner_id TEXT,
+    owner_role TEXT NOT NULL DEFAULT 'system',
+    visibility TEXT NOT NULL DEFAULT 'public',
+    approval_status TEXT NOT NULL DEFAULT 'approved',
+    rejection_reason TEXT NOT NULL DEFAULT '',
+    polytechnic TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    semester TEXT NOT NULL DEFAULT '',
+    batch TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS document_reads (
+    document_id TEXT NOT NULL,
+    reader_key TEXT NOT NULL,
+    user_id TEXT,
+    last_page INTEGER NOT NULL DEFAULT 1,
+    max_page_reached INTEGER NOT NULL DEFAULT 1,
+    total_opens INTEGER NOT NULL DEFAULT 1,
+    zoom_level REAL NOT NULL DEFAULT 1.15,
+    reader_font_size INTEGER NOT NULL DEFAULT 17,
+    view_mode TEXT NOT NULL DEFAULT 'pdf' CHECK (view_mode IN ('pdf', 'text')),
+    last_read_at TEXT NOT NULL,
+    PRIMARY KEY (document_id, reader_key),
+    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS user_stars (
+    user_id TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, document_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
   );
 
   CREATE TABLE IF NOT EXISTS bookmarks (
@@ -56,6 +110,7 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_bookmarks_doc_page ON bookmarks(document_id, page_number);
   CREATE INDEX IF NOT EXISTS idx_ai_messages_doc ON ai_messages(document_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_doc_reads_user ON document_reads(user_id, last_read_at);
 
   CREATE TABLE IF NOT EXISTS highlights (
     id TEXT PRIMARY KEY,
@@ -82,10 +137,30 @@ db.exec(`
   );
 `);
 
+// Safe incremental column migrations for existing databases
 try {
-  const cols = db.prepare('PRAGMA table_info(highlights)').all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === 'style_type')) {
+  const hlCols = db.prepare('PRAGMA table_info(highlights)').all() as Array<{ name: string }>;
+  if (!hlCols.some((c) => c.name === 'style_type')) {
     db.exec("ALTER TABLE highlights ADD COLUMN style_type TEXT NOT NULL DEFAULT 'highlight'");
+  }
+
+  const docCols = db.prepare('PRAGMA table_info(documents)').all() as Array<{ name: string }>;
+  const existingDocCols = new Set(docCols.map((c) => c.name));
+  const docMigrations: Array<[string, string]> = [
+    ['owner_id', 'ALTER TABLE documents ADD COLUMN owner_id TEXT'],
+    ['owner_role', "ALTER TABLE documents ADD COLUMN owner_role TEXT NOT NULL DEFAULT 'system'"],
+    ['visibility', "ALTER TABLE documents ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'"],
+    ['approval_status', "ALTER TABLE documents ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'"],
+    ['rejection_reason', "ALTER TABLE documents ADD COLUMN rejection_reason TEXT NOT NULL DEFAULT ''"],
+    ['polytechnic', "ALTER TABLE documents ADD COLUMN polytechnic TEXT NOT NULL DEFAULT ''"],
+    ['department', "ALTER TABLE documents ADD COLUMN department TEXT NOT NULL DEFAULT ''"],
+    ['semester', "ALTER TABLE documents ADD COLUMN semester TEXT NOT NULL DEFAULT ''"],
+    ['batch', "ALTER TABLE documents ADD COLUMN batch TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [colName, sql] of docMigrations) {
+    if (!existingDocCols.has(colName)) {
+      db.exec(sql);
+    }
   }
 } catch {
   // ignore migration check failure
@@ -111,6 +186,27 @@ try {
   // ignore cleanup migration failure
 }
 
+export type UserRole = 'user' | 'author' | 'admin';
+export type DocumentVisibility = 'public' | 'private';
+export type ApprovalStatus = 'approved' | 'pending' | 'rejected';
+
+export interface UserRow {
+  id: string;
+  name: string;
+  email: string;
+  password_hash: string;
+  role: UserRole;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
+  bio: string;
+  created_at: string;
+  last_active_at: string;
+}
+
+export type PublicUserRow = Omit<UserRow, 'password_hash'>;
+
 export interface DocumentRow {
   id: string;
   title: string;
@@ -128,6 +224,18 @@ export interface DocumentRow {
   reader_font_size: number;
   view_mode: 'pdf' | 'text';
   ai_summary: string | null;
+  owner_id: string | null;
+  owner_role: 'system' | UserRole;
+  visibility: DocumentVisibility;
+  approval_status: ApprovalStatus;
+  rejection_reason: string;
+  polytechnic: string;
+  department: string;
+  semester: string;
+  batch: string;
+  unique_readers?: number;
+  total_opens?: number;
+  avg_progress_pct?: number;
   created_at: string;
   updated_at: string;
   bookmark_count?: number;
@@ -162,34 +270,227 @@ export interface HighlightRow {
   created_at: string;
 }
 
-export function listDocuments(): DocumentRow[] {
+export interface PageOcrRow {
+  document_id: string;
+  page_number: number;
+  paragraphs_json: string;
+  raw_text: string;
+  updated_at: string;
+}
+
+export function sanitizeUser(row: UserRow): PublicUserRow {
+  const { password_hash: _ignored, ...safe } = row;
+  return safe;
+}
+
+export function getAppSetting(key: string): string | undefined {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
+    | { value: string }
+    | undefined;
+  return row?.value;
+}
+
+export function setAppSetting(key: string, value: string): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO app_settings (key, value, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).run(key, value, now);
+}
+
+export function getUserByEmail(email: string): UserRow | undefined {
+  const normalized = email.trim().toLowerCase();
+  return db.prepare('SELECT * FROM users WHERE email = ?').get(normalized) as unknown as
+    | UserRow
+    | undefined;
+}
+
+export function getUserById(id: string): UserRow | undefined {
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow | undefined;
+}
+
+export function getAdminUser(): UserRow | undefined {
+  return db
+    .prepare("SELECT * FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1")
+    .get() as unknown as UserRow | undefined;
+}
+
+export function createUserAccount(input: {
+  id: string;
+  name: string;
+  email: string;
+  password_hash: string;
+  role: UserRole;
+  polytechnic?: string;
+  department?: string;
+  semester?: string;
+  batch?: string;
+  bio?: string;
+}): UserRow {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO users (
+      id, name, email, password_hash, role,
+      polytechnic, department, semester, batch, bio,
+      created_at, last_active_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    input.id,
+    input.name.trim(),
+    input.email.trim().toLowerCase(),
+    input.password_hash,
+    input.role,
+    input.polytechnic ?? '',
+    input.department ?? '',
+    input.semester ?? '',
+    input.batch ?? '',
+    input.bio ?? '',
+    now,
+    now
+  );
+  return getUserById(input.id)!;
+}
+
+export function updateUserProfile(
+  id: string,
+  updates: {
+    name?: string;
+    polytechnic?: string;
+    department?: string;
+    semester?: string;
+    batch?: string;
+    bio?: string;
+  }
+): UserRow | undefined {
+  const existing = getUserById(id);
+  if (!existing) return undefined;
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE users
+    SET name = ?, polytechnic = ?, department = ?, semester = ?, batch = ?, bio = ?, last_active_at = ?
+    WHERE id = ?
+  `).run(
+    updates.name?.trim() || existing.name,
+    updates.polytechnic !== undefined ? updates.polytechnic.trim() : existing.polytechnic,
+    updates.department !== undefined ? updates.department.trim() : existing.department,
+    updates.semester !== undefined ? updates.semester.trim() : existing.semester,
+    updates.batch !== undefined ? updates.batch.trim() : existing.batch,
+    updates.bio !== undefined ? updates.bio.trim() : existing.bio,
+    now,
+    id
+  );
+  return getUserById(id);
+}
+
+export function touchUserActivity(id: string): void {
+  const now = new Date().toISOString();
+  db.prepare('UPDATE users SET last_active_at = ? WHERE id = ?').run(now, id);
+}
+
+export function canViewerAccessDocument(
+  doc: DocumentRow,
+  viewer?: PublicUserRow | null
+): boolean {
+  if (viewer?.role === 'admin') return true;
+  if (doc.owner_id && viewer && doc.owner_id === viewer.id) return true;
+  if (doc.visibility === 'private') return false;
+  if (doc.approval_status !== 'approved') return false;
+  return true;
+}
+
+export function listDocuments(viewer: PublicUserRow | null = null): DocumentRow[] {
   try {
     const stmt = db.prepare(`
       SELECT
         d.*,
-        COUNT(b.id) AS bookmark_count
+        COUNT(DISTINCT b.id) AS bookmark_count,
+        COUNT(DISTINCT dr.reader_key) AS unique_readers,
+        COALESCE(SUM(dr.total_opens), 0) AS total_opens
       FROM documents d
       LEFT JOIN bookmarks b ON b.document_id = d.id
+      LEFT JOIN document_reads dr ON dr.document_id = d.id
       GROUP BY d.id
       ORDER BY d.is_starred DESC, d.updated_at DESC
     `);
-    return stmt.all() as unknown as DocumentRow[];
+    const allRows = stmt.all() as unknown as DocumentRow[];
+    const visible = allRows.filter((doc) => canViewerAccessDocument(doc, viewer));
+
+    if (!viewer) {
+      return visible;
+    }
+
+    const starRows = db
+      .prepare('SELECT document_id FROM user_stars WHERE user_id = ?')
+      .all(viewer.id) as Array<{ document_id: string }>;
+    const starredSet = new Set(starRows.map((r) => r.document_id));
+
+    const readRows = db
+      .prepare('SELECT * FROM document_reads WHERE reader_key = ?')
+      .all(`user:${viewer.id}`) as Array<{
+      document_id: string;
+      last_page: number;
+      zoom_level: number;
+      reader_font_size: number;
+      view_mode: 'pdf' | 'text';
+    }>;
+    const readMap = new Map(readRows.map((r) => [r.document_id, r]));
+
+    return visible.map((doc) => {
+      const personalRead = readMap.get(doc.id);
+      return {
+        ...doc,
+        is_starred: starredSet.has(doc.id) ? 1 : doc.owner_id === viewer.id ? doc.is_starred : 0,
+        last_page: personalRead ? personalRead.last_page : doc.owner_id === viewer.id ? doc.last_page : 1,
+        zoom_level: personalRead ? personalRead.zoom_level : doc.zoom_level,
+        reader_font_size: personalRead ? personalRead.reader_font_size : doc.reader_font_size,
+        view_mode: personalRead ? personalRead.view_mode : doc.view_mode,
+      };
+    });
   } catch (error) {
     console.error('Database query failed in listDocuments:', error);
     throw new Error('Failed to load documents from storage.', { cause: error });
   }
 }
 
-export function getDocumentById(id: string): DocumentRow | undefined {
+export function getDocumentById(id: string, viewer: PublicUserRow | null = null): DocumentRow | undefined {
   try {
     const stmt = db.prepare(`
       SELECT
         d.*,
-        (SELECT COUNT(*) FROM bookmarks b WHERE b.document_id = d.id) AS bookmark_count
+        (SELECT COUNT(*) FROM bookmarks b WHERE b.document_id = d.id) AS bookmark_count,
+        (SELECT COUNT(DISTINCT dr.reader_key) FROM document_reads dr WHERE dr.document_id = d.id) AS unique_readers,
+        (SELECT COALESCE(SUM(dr.total_opens), 0) FROM document_reads dr WHERE dr.document_id = d.id) AS total_opens
       FROM documents d
       WHERE d.id = ?
     `);
-    return stmt.get(id) as unknown as DocumentRow | undefined;
+    const doc = stmt.get(id) as unknown as DocumentRow | undefined;
+    if (!doc) return undefined;
+
+    if (!viewer) return doc;
+
+    const starRow = db
+      .prepare('SELECT 1 AS starred FROM user_stars WHERE user_id = ? AND document_id = ?')
+      .get(viewer.id, id) as { starred: number } | undefined;
+    const readRow = db
+      .prepare('SELECT * FROM document_reads WHERE document_id = ? AND reader_key = ?')
+      .get(id, `user:${viewer.id}`) as
+      | {
+          last_page: number;
+          zoom_level: number;
+          reader_font_size: number;
+          view_mode: 'pdf' | 'text';
+        }
+      | undefined;
+
+    return {
+      ...doc,
+      is_starred: starRow ? 1 : doc.owner_id === viewer.id ? doc.is_starred : 0,
+      last_page: readRow ? readRow.last_page : doc.owner_id === viewer.id ? doc.last_page : 1,
+      zoom_level: readRow ? readRow.zoom_level : doc.zoom_level,
+      reader_font_size: readRow ? readRow.reader_font_size : doc.reader_font_size,
+      view_mode: readRow ? readRow.view_mode : doc.view_mode,
+    };
   } catch (error) {
     console.error('Database query failed in getDocumentById:', error);
     throw new Error('Failed to load document record.', { cause: error });
@@ -208,6 +509,15 @@ export function createDocument(input: {
   source_type: 'uploaded' | 'library' | 'url';
   source_url?: string | null;
   is_starred?: number;
+  owner_id?: string | null;
+  owner_role?: 'system' | UserRole;
+  visibility?: DocumentVisibility;
+  approval_status?: ApprovalStatus;
+  rejection_reason?: string;
+  polytechnic?: string;
+  department?: string;
+  semester?: string;
+  batch?: string;
 }): DocumentRow {
   try {
     const now = new Date().toISOString();
@@ -216,8 +526,10 @@ export function createDocument(input: {
         id, title, author, category, description, filename,
         file_size, page_count, source_type, source_url, is_starred,
         last_page, zoom_level, reader_font_size, view_mode,
-        ai_summary, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1.15, 17, 'pdf', NULL, ?, ?)
+        ai_summary, owner_id, owner_role, visibility, approval_status,
+        rejection_reason, polytechnic, department, semester, batch,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1.15, 17, 'pdf', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       input.id,
@@ -231,6 +543,15 @@ export function createDocument(input: {
       input.source_type,
       input.source_url ?? null,
       input.is_starred ?? 0,
+      input.owner_id ?? null,
+      input.owner_role ?? 'system',
+      input.visibility ?? 'public',
+      input.approval_status ?? 'approved',
+      input.rejection_reason ?? '',
+      input.polytechnic ?? '',
+      input.department ?? '',
+      input.semester ?? '',
+      input.batch ?? '',
       now,
       now
     );
@@ -245,6 +566,8 @@ export function updateDocument(
   id: string,
   updates: {
     title?: string;
+    description?: string;
+    category?: string;
     is_starred?: number;
     last_page?: number;
     page_count?: number;
@@ -252,6 +575,13 @@ export function updateDocument(
     reader_font_size?: number;
     view_mode?: 'pdf' | 'text';
     ai_summary?: string | null;
+    visibility?: DocumentVisibility;
+    approval_status?: ApprovalStatus;
+    rejection_reason?: string;
+    polytechnic?: string;
+    department?: string;
+    semester?: string;
+    batch?: string;
   }
 ): DocumentRow | undefined {
   try {
@@ -259,6 +589,8 @@ export function updateDocument(
     if (!existing) return undefined;
 
     const nextTitle = updates.title ?? existing.title;
+    const nextDesc = updates.description ?? existing.description;
+    const nextCat = updates.category ?? existing.category;
     const nextStarred = updates.is_starred ?? existing.is_starred;
     const nextPageCount = updates.page_count ?? existing.page_count;
     const nextPage = Math.max(1, Math.min(nextPageCount, updates.last_page ?? existing.last_page));
@@ -266,12 +598,22 @@ export function updateDocument(
     const nextFont = updates.reader_font_size ?? existing.reader_font_size;
     const nextMode = updates.view_mode ?? existing.view_mode;
     const nextSummary = updates.ai_summary !== undefined ? updates.ai_summary : existing.ai_summary;
+    const nextVisibility = updates.visibility ?? existing.visibility;
+    const nextApproval = updates.approval_status ?? existing.approval_status;
+    const nextRejection =
+      updates.rejection_reason !== undefined ? updates.rejection_reason : existing.rejection_reason;
+    const nextPolytechnic = updates.polytechnic !== undefined ? updates.polytechnic : existing.polytechnic;
+    const nextDepartment = updates.department !== undefined ? updates.department : existing.department;
+    const nextSemester = updates.semester !== undefined ? updates.semester : existing.semester;
+    const nextBatch = updates.batch !== undefined ? updates.batch : existing.batch;
     const now = new Date().toISOString();
 
     const stmt = db.prepare(`
       UPDATE documents
       SET
         title = ?,
+        description = ?,
+        category = ?,
         is_starred = ?,
         page_count = ?,
         last_page = ?,
@@ -279,11 +621,20 @@ export function updateDocument(
         reader_font_size = ?,
         view_mode = ?,
         ai_summary = ?,
+        visibility = ?,
+        approval_status = ?,
+        rejection_reason = ?,
+        polytechnic = ?,
+        department = ?,
+        semester = ?,
+        batch = ?,
         updated_at = ?
       WHERE id = ?
     `);
     stmt.run(
       nextTitle,
+      nextDesc,
+      nextCat,
       nextStarred,
       nextPageCount,
       nextPage,
@@ -291,6 +642,13 @@ export function updateDocument(
       nextFont,
       nextMode,
       nextSummary,
+      nextVisibility,
+      nextApproval,
+      nextRejection,
+      nextPolytechnic,
+      nextDepartment,
+      nextSemester,
+      nextBatch,
       now,
       id
     );
@@ -298,6 +656,96 @@ export function updateDocument(
   } catch (error) {
     console.error('Database query failed in updateDocument:', error);
     throw new Error('Failed to update document preferences.', { cause: error });
+  }
+}
+
+export function setUserStar(userId: string, documentId: string, starred: boolean): void {
+  if (starred) {
+    db.prepare(`
+      INSERT INTO user_stars (user_id, document_id, created_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(user_id, document_id) DO NOTHING
+    `).run(userId, documentId, new Date().toISOString());
+  } else {
+    db.prepare('DELETE FROM user_stars WHERE user_id = ? AND document_id = ?').run(userId, documentId);
+  }
+}
+
+export function recordDocumentRead(input: {
+  documentId: string;
+  readerKey: string;
+  userId?: string | null;
+  lastPage?: number;
+  zoomLevel?: number;
+  readerFontSize?: number;
+  viewMode?: 'pdf' | 'text';
+  incrementOpen?: boolean;
+}): void {
+  const now = new Date().toISOString();
+  const existing = db
+    .prepare('SELECT * FROM document_reads WHERE document_id = ? AND reader_key = ?')
+    .get(input.documentId, input.readerKey) as
+    | {
+        last_page: number;
+        max_page_reached: number;
+        total_opens: number;
+        zoom_level: number;
+        reader_font_size: number;
+        view_mode: 'pdf' | 'text';
+      }
+    | undefined;
+
+  if (!existing) {
+    const initialPage = Math.max(1, input.lastPage ?? 1);
+    db.prepare(`
+      INSERT INTO document_reads (
+        document_id, reader_key, user_id, last_page, max_page_reached,
+        total_opens, zoom_level, reader_font_size, view_mode, last_read_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      input.documentId,
+      input.readerKey,
+      input.userId ?? null,
+      initialPage,
+      initialPage,
+      1,
+      input.zoomLevel ?? 1.15,
+      input.readerFontSize ?? 17,
+      input.viewMode ?? 'pdf',
+      now
+    );
+  } else {
+    const nextPage = Math.max(1, input.lastPage ?? existing.last_page);
+    const nextMax = Math.max(existing.max_page_reached, nextPage);
+    const nextOpens = existing.total_opens + (input.incrementOpen ? 1 : 0);
+    db.prepare(`
+      UPDATE document_reads
+      SET
+        user_id = COALESCE(?, user_id),
+        last_page = ?,
+        max_page_reached = ?,
+        total_opens = ?,
+        zoom_level = ?,
+        reader_font_size = ?,
+        view_mode = ?,
+        last_read_at = ?
+      WHERE document_id = ? AND reader_key = ?
+    `).run(
+      input.userId ?? null,
+      nextPage,
+      nextMax,
+      nextOpens,
+      input.zoomLevel ?? existing.zoom_level,
+      input.readerFontSize ?? existing.reader_font_size,
+      input.viewMode ?? existing.view_mode,
+      now,
+      input.documentId,
+      input.readerKey
+    );
+  }
+
+  if (input.userId) {
+    touchUserActivity(input.userId);
   }
 }
 
@@ -310,6 +758,205 @@ export function deleteDocument(id: string): boolean {
     console.error('Database query failed in deleteDocument:', error);
     throw new Error('Failed to delete document.', { cause: error });
   }
+}
+
+export function getAuthorDashboardData(authorId: string) {
+  const books = db
+    .prepare(`
+      SELECT
+        d.*,
+        COUNT(DISTINCT b.id) AS bookmark_count,
+        COUNT(DISTINCT dr.reader_key) AS unique_readers,
+        COALESCE(SUM(dr.total_opens), 0) AS total_opens,
+        COALESCE(
+          ROUND(AVG(CASE WHEN d.page_count > 0 THEN (dr.max_page_reached * 100.0 / d.page_count) ELSE 0 END)),
+          0
+        ) AS avg_progress_pct
+      FROM documents d
+      LEFT JOIN bookmarks b ON b.document_id = d.id
+      LEFT JOIN document_reads dr ON dr.document_id = d.id
+      WHERE d.owner_id = ?
+      GROUP BY d.id
+      ORDER BY d.created_at DESC
+    `)
+    .all(authorId) as unknown as DocumentRow[];
+
+  const recentReaders = db
+    .prepare(`
+      SELECT
+        dr.document_id,
+        d.title AS document_title,
+        COALESCE(u.name, 'Guest Reader') AS reader_name,
+        COALESCE(u.polytechnic, '') AS polytechnic,
+        COALESCE(u.semester, '') AS semester,
+        dr.last_page,
+        dr.max_page_reached,
+        d.page_count,
+        dr.last_read_at
+      FROM document_reads dr
+      JOIN documents d ON d.id = dr.document_id
+      LEFT JOIN users u ON u.id = dr.user_id
+      WHERE d.owner_id = ?
+      ORDER BY dr.last_read_at DESC
+      LIMIT 25
+    `)
+    .all(authorId) as Array<{
+    document_id: string;
+    document_title: string;
+    reader_name: string;
+    polytechnic: string;
+    semester: string;
+    last_page: number;
+    max_page_reached: number;
+    page_count: number;
+    last_read_at: string;
+  }>;
+
+  const uniqueReaderSet = db
+    .prepare(`
+      SELECT COUNT(DISTINCT dr.reader_key) AS cnt
+      FROM document_reads dr
+      JOIN documents d ON d.id = dr.document_id
+      WHERE d.owner_id = ?
+    `)
+    .get(authorId) as { cnt: number } | undefined;
+
+  const totalOpens = books.reduce((sum, b) => sum + Number(b.total_opens ?? 0), 0);
+  const booksWithReaders = books.filter((b) => Number(b.unique_readers ?? 0) > 0);
+  const avgProgressPct =
+    booksWithReaders.length > 0
+      ? Math.round(
+          booksWithReaders.reduce((sum, b) => sum + Number(b.avg_progress_pct ?? 0), 0) /
+            booksWithReaders.length
+        )
+      : 0;
+
+  return {
+    summary: {
+      totalBooks: books.length,
+      approvedBooks: books.filter((b) => b.approval_status === 'approved').length,
+      pendingBooks: books.filter((b) => b.approval_status === 'pending').length,
+      rejectedBooks: books.filter((b) => b.approval_status === 'rejected').length,
+      totalReaders: Number(uniqueReaderSet?.cnt ?? 0),
+      totalOpens,
+      avgProgressPct,
+    },
+    books,
+    recentReaders,
+  };
+}
+
+export function getAdminDashboardData() {
+  const users = db
+    .prepare(`
+      SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.role,
+        u.polytechnic,
+        u.department,
+        u.semester,
+        u.batch,
+        u.created_at,
+        u.last_active_at,
+        COUNT(DISTINCT dr.document_id) AS books_read_count,
+        COALESCE(SUM(dr.max_page_reached), 0) AS pages_read_total,
+        (SELECT COUNT(*) FROM documents d WHERE d.owner_id = u.id) AS uploaded_books_count
+      FROM users u
+      LEFT JOIN document_reads dr ON dr.user_id = u.id
+      WHERE u.role = 'user'
+      GROUP BY u.id
+      ORDER BY u.last_active_at DESC
+    `)
+    .all() as Array<Record<string, unknown>>;
+
+  const authors = db
+    .prepare(`
+      SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.bio,
+        u.created_at,
+        COUNT(DISTINCT d.id) AS total_books,
+        COUNT(DISTINCT CASE WHEN d.approval_status = 'approved' THEN d.id END) AS approved_books,
+        COUNT(DISTINCT CASE WHEN d.approval_status = 'pending' THEN d.id END) AS pending_books,
+        COUNT(DISTINCT CASE WHEN d.approval_status = 'rejected' THEN d.id END) AS rejected_books,
+        COUNT(DISTINCT dr.reader_key) AS total_readers,
+        COALESCE(SUM(dr.total_opens), 0) AS total_opens
+      FROM users u
+      LEFT JOIN documents d ON d.owner_id = u.id
+      LEFT JOIN document_reads dr ON dr.document_id = d.id
+      WHERE u.role = 'author'
+      GROUP BY u.id
+      ORDER BY u.created_at DESC
+    `)
+    .all() as Array<Record<string, unknown>>;
+
+  const allBooks = db
+    .prepare(`
+      SELECT
+        d.*,
+        COUNT(DISTINCT b.id) AS bookmark_count,
+        COUNT(DISTINCT dr.reader_key) AS unique_readers,
+        COALESCE(SUM(dr.total_opens), 0) AS total_opens,
+        COALESCE(
+          ROUND(AVG(CASE WHEN d.page_count > 0 THEN (dr.max_page_reached * 100.0 / d.page_count) ELSE 0 END)),
+          0
+        ) AS avg_progress_pct
+      FROM documents d
+      LEFT JOIN bookmarks b ON b.document_id = d.id
+      LEFT JOIN document_reads dr ON dr.document_id = d.id
+      GROUP BY d.id
+      ORDER BY
+        CASE WHEN d.approval_status = 'pending' THEN 0 ELSE 1 END,
+        d.created_at DESC
+    `)
+    .all() as unknown as DocumentRow[];
+
+  const pendingBooks = allBooks.filter((b) => b.approval_status === 'pending');
+
+  const activeReadersRow = db
+    .prepare('SELECT COUNT(DISTINCT reader_key) AS cnt, COALESCE(SUM(total_opens), 0) AS opens FROM document_reads')
+    .get() as { cnt: number; opens: number } | undefined;
+
+  const recentActivity = db
+    .prepare(`
+      SELECT
+        dr.document_id,
+        d.title AS document_title,
+        COALESCE(u.name, 'Guest Reader') AS reader_name,
+        COALESCE(u.role, 'guest') AS reader_role,
+        COALESCE(u.polytechnic, '') AS polytechnic,
+        COALESCE(u.semester, '') AS semester,
+        dr.last_page,
+        d.page_count,
+        dr.last_read_at
+      FROM document_reads dr
+      JOIN documents d ON d.id = dr.document_id
+      LEFT JOIN users u ON u.id = dr.user_id
+      ORDER BY dr.last_read_at DESC
+      LIMIT 30
+    `)
+    .all() as Array<Record<string, unknown>>;
+
+  return {
+    metrics: {
+      totalUsers: users.length,
+      totalAuthors: authors.length,
+      totalDocuments: allBooks.length,
+      pendingApprovals: pendingBooks.length,
+      activeReaders: Number(activeReadersRow?.cnt ?? 0),
+      totalReadOpens: Number(activeReadersRow?.opens ?? 0),
+      publicUserBooks: allBooks.filter((b) => b.owner_role === 'user' && b.visibility === 'public').length,
+    },
+    pendingBooks,
+    users,
+    authors,
+    allBooks,
+    recentActivity,
+  };
 }
 
 export function listBookmarksForDocument(documentId: string): BookmarkRow[] {
@@ -357,6 +1004,12 @@ export function createBookmark(input: {
   }
 }
 
+export function getBookmarkById(bookmarkId: string): BookmarkRow | undefined {
+  return db.prepare('SELECT * FROM bookmarks WHERE id = ?').get(bookmarkId) as unknown as
+    | BookmarkRow
+    | undefined;
+}
+
 export function updateBookmark(
   bookmarkId: string,
   updates: {
@@ -366,8 +1019,7 @@ export function updateBookmark(
   }
 ): BookmarkRow | undefined {
   try {
-    const existingStmt = db.prepare('SELECT * FROM bookmarks WHERE id = ?');
-    const existing = existingStmt.get(bookmarkId) as unknown as BookmarkRow | undefined;
+    const existing = getBookmarkById(bookmarkId);
     if (!existing) return undefined;
 
     const stmt = db.prepare(`
@@ -381,7 +1033,7 @@ export function updateBookmark(
       updates.color ?? existing.color,
       bookmarkId
     );
-    return existingStmt.get(bookmarkId) as unknown as BookmarkRow;
+    return getBookmarkById(bookmarkId);
   } catch (error) {
     console.error('Database query failed in updateBookmark:', error);
     throw new Error('Failed to update bookmark.', { cause: error });
@@ -469,6 +1121,12 @@ export function listHighlightsForDocument(documentId: string): HighlightRow[] {
   }
 }
 
+export function getHighlightById(highlightId: string): HighlightRow | undefined {
+  return db.prepare('SELECT * FROM highlights WHERE id = ?').get(highlightId) as unknown as
+    | HighlightRow
+    | undefined;
+}
+
 export function createHighlight(input: {
   id: string;
   document_id: string;
@@ -494,8 +1152,7 @@ export function createHighlight(input: {
       input.rects_json,
       now
     );
-    const fetchStmt = db.prepare('SELECT * FROM highlights WHERE id = ?');
-    return fetchStmt.get(input.id) as unknown as HighlightRow;
+    return getHighlightById(input.id)!;
   } catch (error) {
     console.error('Database query failed in createHighlight:', error);
     throw new Error('Failed to save highlight.', { cause: error });
@@ -507,13 +1164,12 @@ export function updateHighlight(
   updates: { color?: string; style_type?: 'highlight' | 'text' }
 ): HighlightRow | undefined {
   try {
-    const existingStmt = db.prepare('SELECT * FROM highlights WHERE id = ?');
-    const existing = existingStmt.get(highlightId) as unknown as HighlightRow | undefined;
+    const existing = getHighlightById(highlightId);
     if (!existing) return undefined;
 
     const stmt = db.prepare('UPDATE highlights SET color = ?, style_type = ? WHERE id = ?');
     stmt.run(updates.color ?? existing.color, updates.style_type ?? existing.style_type, highlightId);
-    return existingStmt.get(highlightId) as unknown as HighlightRow;
+    return getHighlightById(highlightId);
   } catch (error) {
     console.error('Database query failed in updateHighlight:', error);
     throw new Error('Failed to update highlight.', { cause: error });
@@ -529,14 +1185,6 @@ export function deleteHighlight(highlightId: string): boolean {
     console.error('Database query failed in deleteHighlight:', error);
     throw new Error('Failed to delete highlight.', { cause: error });
   }
-}
-
-export interface PageOcrRow {
-  document_id: string;
-  page_number: number;
-  paragraphs_json: string;
-  raw_text: string;
-  updated_at: string;
 }
 
 export function listPageOcrForDocument(documentId: string): PageOcrRow[] {

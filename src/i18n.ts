@@ -7,6 +7,10 @@ export const COPY: Record<
     navLibrary: string;
     navBookmarked: string;
     navCatalog: string;
+    navAuthor: string;
+    navAdmin: string;
+    navAccount: string;
+    signInCta: string;
     uploadPdf: string;
     uploading: string;
     uploadModalTitle: string;
@@ -96,6 +100,96 @@ export const COPY: Record<
     uploadedSectionTitle: string;
     freeCatalogTitle: string;
     emptyUploadedTitle: string;
+    cameraToBook: string;
+    openCamera: string;
+    capturePhoto: string;
+    switchCamera: string;
+    closeCamera: string;
+    deviceCameraFallback: string;
+    cameraPermissionHint: string;
+    capturedCountSuffix: string;
+    // Roles, Auth & Profiles
+    roleUserLabel: string;
+    roleAuthorLabel: string;
+    roleAdminLabel: string;
+    signInTitle: string;
+    createAccountTitle: string;
+    claimAdminTitle: string;
+    claimAdminSubtitle: string;
+    adminLoginSubtitle: string;
+    fullNameLabel: string;
+    emailLabel: string;
+    passwordLabel: string;
+    passcodeLabel: string;
+    authorBioLabel: string;
+    signInTab: string;
+    registerTab: string;
+    signOut: string;
+    signedInAs: string;
+    polytechnicLabel: string;
+    departmentLabel: string;
+    semesterLabel: string;
+    batchLabel: string;
+    anyOption: string;
+    // Visibility & Approval
+    visibilityLabel: string;
+    visibilityPublic: string;
+    visibilityPrivate: string;
+    visibilityPublicHint: string;
+    visibilityPrivateHint: string;
+    statusApproved: string;
+    statusPending: string;
+    statusRejected: string;
+    authorPendingNotice: string;
+    // Academic Free Books Suggestions
+    suggestedBooksTitle: string;
+    suggestedBooksSubtitle: string;
+    academicFilterTitle: string;
+    saveAcademicProfile: string;
+    matchSameBatchSemester: string;
+    matchSameSemester: string;
+    matchSamePolytechnic: string;
+    matchSameDepartment: string;
+    // Upload Metadata Modal
+    uploadBookDetailsTitle: string;
+    startUploadBtn: string;
+    categoryLabel: string;
+    // Author Studio
+    authorStudioTitle: string;
+    authorStudioSubtitle: string;
+    authorAddPdfBtn: string;
+    authorAddCameraBtn: string;
+    authorTotalBooks: string;
+    authorApprovedBooks: string;
+    authorPendingBooks: string;
+    authorTotalReaders: string;
+    authorTotalOpens: string;
+    authorAvgProgress: string;
+    authorBooksTableTitle: string;
+    authorRecentReadersTitle: string;
+    authorEmptyBooks: string;
+    authorNoReadersYet: string;
+    // Admin Panel
+    adminPanelTitle: string;
+    adminPanelSubtitle: string;
+    adminMetricUsers: string;
+    adminMetricAuthors: string;
+    adminMetricPending: string;
+    adminMetricReaders: string;
+    adminMetricTotalBooks: string;
+    adminMetricPublicUserBooks: string;
+    adminTabApprovals: string;
+    adminTabUsers: string;
+    adminTabAuthors: string;
+    adminTabAllBooks: string;
+    adminApproveBtn: string;
+    adminRejectBtn: string;
+    adminRejectReasonPrompt: string;
+    adminNoPendingBooks: string;
+    adminInspectPdf: string;
+    adminRecentStudyTitle: string;
+    accountSettingsTitle: string;
+    accountSavedNotice: string;
   }
 > = {
   en: {
@@ -103,6 +197,10 @@ export const COPY: Record<
     navLibrary: 'Library',
     navBookmarked: 'Bookmarked',
     navCatalog: 'Free Books',
+    navAuthor: 'Author Studio',
+    navAdmin: 'Admin Panel',
+    navAccount: 'Account',
+    signInCta: 'Sign In',
     uploadPdf: 'Upload PDF',
     uploading: 'Uploading...',
     uploadModalTitle: 'Uploading PDF',
@@ -110,10 +208,10 @@ export const COPY: Record<
     cancelUpload: 'Cancel upload',
     loadingPdfProgress: 'Loading PDF...',
     importUrl: 'URL',
-    searchPlaceholder: 'Search books...',
+    searchPlaceholder: 'Search books, semester, polytechnic...',
     dropOverlay: 'Drop PDF or images to upload',
     allCategories: 'All',
-    uploadedCategory: 'Uploaded',
+    uploadedCategory: 'My & Public Uploads',
     bookmarkedCategory: 'Bookmarked',
     freeCategory: 'Free Books',
     pagesLabel: 'p.',
@@ -189,15 +287,103 @@ export const COPY: Record<
     noTextExtractedYet: 'No readable text found on this page yet.',
     readProgressLabel: 'Read',
     confirmDelete: 'Confirm?',
-    uploadedSectionTitle: 'My Uploaded Books & Documents',
+    uploadedSectionTitle: 'Uploaded & Shared Books',
     freeCatalogTitle: 'Free Library',
     emptyUploadedTitle: 'No uploaded PDFs or image documents yet.',
+    cameraToBook: 'Camera',
+    openCamera: 'Open Camera',
+    capturePhoto: 'Capture Page',
+    switchCamera: 'Switch',
+    closeCamera: 'Done',
+    deviceCameraFallback: 'Device Camera',
+    cameraPermissionHint: 'Allow camera access to snap pages one by one, or use Device Camera / Add Images below.',
+    capturedCountSuffix: 'pages captured',
+    roleUserLabel: 'Student / User',
+    roleAuthorLabel: 'Author',
+    roleAdminLabel: 'Admin',
+    signInTitle: 'Sign In to OpenFolio',
+    createAccountTitle: 'Create Account',
+    claimAdminTitle: 'First-Time Admin Setup',
+    claimAdminSubtitle: 'No administrator passcode is configured yet. Create the primary Admin credentials to manage approvals and analytics.',
+    adminLoginSubtitle: 'Sign in with your administrator passcode to approve author books and inspect reading metrics.',
+    fullNameLabel: 'Full Name',
+    emailLabel: 'Email Address',
+    passwordLabel: 'Password',
+    passcodeLabel: 'Admin Passcode',
+    authorBioLabel: 'Author Bio / Subject Focus',
+    signInTab: 'Sign In',
+    registerTab: 'Create Account',
+    signOut: 'Sign Out',
+    signedInAs: 'Signed in as',
+    polytechnicLabel: 'Polytechnic Institute',
+    departmentLabel: 'Department / Technology',
+    semesterLabel: 'Semester',
+    batchLabel: 'Batch / Session',
+    anyOption: 'Any / Select',
+    visibilityLabel: 'Book Visibility',
+    visibilityPublic: 'Public (Shared automatically in Free Books)',
+    visibilityPrivate: 'Private (Only visible to me)',
+    visibilityPublicHint: 'Public user books appear immediately for classmates and matching semesters.',
+    visibilityPrivateHint: 'Private books stay strictly inside your personal library.',
+    statusApproved: 'Approved',
+    statusPending: 'Pending Admin Approval',
+    statusRejected: 'Rejected',
+    authorPendingNotice: 'Author books are submitted for Admin approval before appearing in Free Books.',
+    suggestedBooksTitle: 'Suggested for Your Semester & Batch',
+    suggestedBooksSubtitle: 'Shared class PDFs and approved books matching your semester & batch across polytechnics — no need to scan twice.',
+    academicFilterTitle: 'Select Polytechnic, Semester & Batch',
+    saveAcademicProfile: 'Save to Profile',
+    matchSameBatchSemester: 'Same Semester & Batch',
+    matchSameSemester: 'Same Semester',
+    matchSamePolytechnic: 'Same Polytechnic',
+    matchSameDepartment: 'Same Department',
+    uploadBookDetailsTitle: 'Book Sharing & Semester Details',
+    startUploadBtn: 'Upload Now',
+    categoryLabel: 'Subject / Category',
+    authorStudioTitle: 'Author Studio',
+    authorStudioSubtitle: 'Publish books for admin review, manage editions, and inspect real reader engagement.',
+    authorAddPdfBtn: 'Publish PDF Book',
+    authorAddCameraBtn: 'Scan Pages with Camera',
+    authorTotalBooks: 'Published Books',
+    authorApprovedBooks: 'Approved',
+    authorPendingBooks: 'Pending Review',
+    authorTotalReaders: 'Unique Readers',
+    authorTotalOpens: 'Total Opens',
+    authorAvgProgress: 'Avg. Completion',
+    authorBooksTableTitle: 'Your Books & Performance',
+    authorRecentReadersTitle: 'Recent Reader Activity',
+    authorEmptyBooks: 'You have not published any books yet. Upload a PDF or capture pages with the camera.',
+    authorNoReadersYet: 'Readers will appear here as soon as students open your approved books.',
+    adminPanelTitle: 'Admin Panel',
+    adminPanelSubtitle: 'Approve author submissions, monitor student reading progress, and oversee the shared academic library.',
+    adminMetricUsers: 'Students / Users',
+    adminMetricAuthors: 'Authors',
+    adminMetricPending: 'Pending Approvals',
+    adminMetricReaders: 'Active Readers',
+    adminMetricTotalBooks: 'Total Books',
+    adminMetricPublicUserBooks: 'Public Shared PDFs',
+    adminTabApprovals: 'Pending Approvals',
+    adminTabUsers: 'Users & Study',
+    adminTabAuthors: 'Authors',
+    adminTabAllBooks: 'All Books',
+    adminApproveBtn: 'Approve',
+    adminRejectBtn: 'Reject',
+    adminRejectReasonPrompt: 'Optional rejection note for author...',
+    adminNoPendingBooks: 'All author submissions have been reviewed.',
+    adminInspectPdf: 'Read / Inspect',
+    adminRecentStudyTitle: 'Live Reading Activity',
+    accountSettingsTitle: 'Account & Polytechnic Profile',
+    accountSavedNotice: 'Profile saved.',
   },
   bn: {
     brand: 'OpenFolio',
     navLibrary: 'লাইব্রেরি',
     navBookmarked: 'বুকমার্ক',
     navCatalog: 'ফ্রি বই',
+    navAuthor: 'অথর স্টুডিও',
+    navAdmin: 'অ্যাডমিন প্যানেল',
+    navAccount: 'অ্যাকাউন্ট',
+    signInCta: 'লগইন',
     uploadPdf: 'আপলোড পিডিএফ',
     uploading: 'আপলোড হচ্ছে...',
     uploadModalTitle: 'পিডিএফ আপলোড হচ্ছে',
@@ -205,10 +391,10 @@ export const COPY: Record<
     cancelUpload: 'আপলোড বাতিল',
     loadingPdfProgress: 'পিডিএফ লোড হচ্ছে...',
     importUrl: 'লিংক',
-    searchPlaceholder: 'বই খুঁজুন...',
+    searchPlaceholder: 'বই, সেমিস্টার বা পলিটেকনিক খুঁজুন...',
     dropOverlay: 'পিডিএফ বা ছবি এখানে ছাড়ুন',
     allCategories: 'সব',
-    uploadedCategory: 'আপলোড',
+    uploadedCategory: 'আপলোড ও শেয়ার্ড',
     bookmarkedCategory: 'বুকমার্ক',
     freeCategory: 'ফ্রি বই',
     pagesLabel: 'পৃষ্ঠা',
@@ -284,8 +470,92 @@ export const COPY: Record<
     noTextExtractedYet: 'এই পৃষ্ঠায় এখনো কোনো টেক্সট পাওয়া যায়নি।',
     readProgressLabel: 'পড়া হয়েছে',
     confirmDelete: 'মুছবেন?',
-    uploadedSectionTitle: 'আপলোড করা বই ও ডকুমেন্ট',
+    uploadedSectionTitle: 'আপলোড ও শেয়ার করা বই',
     freeCatalogTitle: 'ফ্রি লাইব্রেরি',
     emptyUploadedTitle: 'এখনো কোনো পিডিএফ বা ছবির ডকুমেন্ট আপলোড করা হয়নি।',
+    cameraToBook: 'ক্যামেরা',
+    openCamera: 'ক্যামেরা খুলুন',
+    capturePhoto: 'ছবি তুলুন',
+    switchCamera: 'ক্যামেরা বদল',
+    closeCamera: 'সম্পন্ন',
+    deviceCameraFallback: 'ফোনের ক্যামেরা',
+    cameraPermissionHint: 'একের পর এক পৃষ্ঠার ছবি তুলতে ক্যামেরার অনুমতি দিন, অথবা নিচের ফোনের ক্যামেরা / ছবি যোগ করুন ব্যবহার করুন।',
+    capturedCountSuffix: 'টি পৃষ্ঠা তোলা হয়েছে',
+    roleUserLabel: 'শিক্ষার্থী / ইউজার',
+    roleAuthorLabel: 'লেখক (অথর)',
+    roleAdminLabel: 'অ্যাডমিন',
+    signInTitle: 'OpenFolio-তে লগইন করুন',
+    createAccountTitle: 'নতুন অ্যাকাউন্ট খুলুন',
+    claimAdminTitle: 'প্রথমবার অ্যাডমিন সেটআপ',
+    claimAdminSubtitle: 'এখনো কোনো অ্যাডমিন পাসকোড সেট করা হয়নি। সিস্টেম পরিচালনার জন্য অ্যাডমিন অ্যাকাউন্ট তৈরি করুন।',
+    adminLoginSubtitle: 'অথরদের বই অ্যাপ্রুভ এবং পাঠকদের কার্যক্রম দেখতে অ্যাডমিন পাসকোড দিয়ে লগইন করুন।',
+    fullNameLabel: 'পুরো নাম',
+    emailLabel: 'ইমেইল ঠিকানা',
+    passwordLabel: 'পাসওয়ার্ড',
+    passcodeLabel: 'অ্যাডমিন পাসকোড',
+    authorBioLabel: 'লেখকের পরিচিতি / বিষয়',
+    signInTab: 'লগইন',
+    registerTab: 'রেজিস্ট্রেশন',
+    signOut: 'লগআউট',
+    signedInAs: 'লগইনকৃত অ্যাকাউন্ট',
+    polytechnicLabel: 'পলিটেকনিক ইনস্টিটিউট',
+    departmentLabel: 'ডিপার্টমেন্ট / টেকনোলজি',
+    semesterLabel: 'সেমিস্টার',
+    batchLabel: 'ব্যাচ / সেশন',
+    anyOption: 'সব / নির্বাচন করুন',
+    visibilityLabel: 'প্রাইভেসি সেটিংস',
+    visibilityPublic: 'পাবলিক (সবাই ফ্রি বইয়ে দেখতে পাবে)',
+    visibilityPrivate: 'প্রাইভেট (শুধু আমি দেখতে পাবো)',
+    visibilityPublicHint: 'পাবলিক করলে অটোমেটিকলি সবার জন্য উন্মুক্ত হবে এবং একই ব্যাচ ও সেমিস্টারের শিক্ষার্থীরা সাজেশনে পাবে।',
+    visibilityPrivateHint: 'প্রাইভেট বই শুধু আপনার নিজের লাইব্রেরিতেই সুরক্ষিত থাকবে।',
+    statusApproved: 'অ্যাপ্রুভড',
+    statusPending: 'অ্যাডমিন অ্যাপ্রুভালের অপেক্ষায়',
+    statusRejected: 'বাতিলকৃত',
+    authorPendingNotice: 'লেখকের প্রকাশিত বই অ্যাডমিন অ্যাপ্রুভ করার পর ফ্রি বই সেকশনে সবার জন্য উন্মুক্ত হবে।',
+    suggestedBooksTitle: 'আপনার সেমিস্টার ও ব্যাচের জন্য প্রস্তাবিত বই',
+    suggestedBooksSubtitle: 'একই সেমিস্টার ও ব্যাচের শিক্ষার্থী বা অথরদের তৈরি করা পাবলিক পিডিএফ বই—আবার নতুন করে স্ক্যান করার প্রয়োজন নেই।',
+    academicFilterTitle: 'পলিটেকনিক, সেমিস্টার ও ব্যাচ নির্বাচন করুন',
+    saveAcademicProfile: 'প্রোফাইলে সেভ করুন',
+    matchSameBatchSemester: 'একই সেমিস্টার ও ব্যাচ',
+    matchSameSemester: 'একই সেমিস্টার',
+    matchSamePolytechnic: 'একই পলিটেকনিক',
+    matchSameDepartment: 'একই ডিপার্টমেন্ট',
+    uploadBookDetailsTitle: 'বই শেয়ার ও সেমিস্টার তথ্য',
+    startUploadBtn: 'আপলোড শুরু করুন',
+    categoryLabel: 'বিষয় / ক্যাটাগরি',
+    authorStudioTitle: 'অথর স্টুডিও',
+    authorStudioSubtitle: 'নতুন বই প্রকাশ করুন, বই পরিচালনা করুন এবং কতজন পাঠক পড়ছে তার সম্পূর্ণ পরিসংখ্যান দেখুন।',
+    authorAddPdfBtn: 'নতুন পিডিএফ বই যোগ করুন',
+    authorAddCameraBtn: 'ক্যামেরা দিয়ে বই বানান',
+    authorTotalBooks: 'মোট বই',
+    authorApprovedBooks: 'অ্যাপ্রুভড বই',
+    authorPendingBooks: 'অপেক্ষমাণ',
+    authorTotalReaders: 'মোট পাঠক',
+    authorTotalOpens: 'মোট পড়া হয়েছে',
+    authorAvgProgress: 'গড় পাঠ অগ্রগতি',
+    authorBooksTableTitle: 'আপনার বই ও পাঠক পরিসংখ্যান',
+    authorRecentReadersTitle: 'সাম্প্রতিক পাঠকদের তালিকা',
+    authorEmptyBooks: 'এখনো কোনো বই প্রকাশ করেননি। পিডিএফ আপলোড বা ক্যামেরা দিয়ে বই যোগ করুন।',
+    authorNoReadersYet: 'অ্যাপ্রুভড বই শিক্ষার্থীরা পড়া শুরু করলে এখানে পাঠকদের তালিকা দেখা যাবে।',
+    adminPanelTitle: 'অ্যাডমিন প্যানেল',
+    adminPanelSubtitle: 'লেখকদের বই অ্যাপ্রুভ করুন, কতজন ইউজার পড়ছে তা পর্যবেক্ষণ করুন এবং পুরো প্ল্যাটফর্ম পরিচালনা করুন।',
+    adminMetricUsers: 'মোট শিক্ষার্থী / ইউজার',
+    adminMetricAuthors: 'মোট লেখক',
+    adminMetricPending: 'অ্যাপ্রুভাল বাকি',
+    adminMetricReaders: 'সক্রিয় পাঠক',
+    adminMetricTotalBooks: 'মোট বই',
+    adminMetricPublicUserBooks: 'পাবলিক শেয়ার্ড পিডিএফ',
+    adminTabApprovals: 'অ্যাপ্রুভাল তালিকা',
+    adminTabUsers: 'ইউজার ও পড়াশোনা',
+    adminTabAuthors: 'লেখক তালিকা',
+    adminTabAllBooks: 'সব বই',
+    adminApproveBtn: 'অ্যাপ্রুভ করুন',
+    adminRejectBtn: 'বাতিল করুন',
+    adminRejectReasonPrompt: 'বাতিলের কারণ (ঐচ্ছিক)...',
+    adminNoPendingBooks: 'কোনো বই অ্যাপ্রুভালের জন্য অপেক্ষমাণ নেই।',
+    adminInspectPdf: 'পিডিএফ দেখুন',
+    adminRecentStudyTitle: 'সাম্প্রতিক পড়াশোনার কার্যক্রম',
+    accountSettingsTitle: 'অ্যাকাউন্ট ও পলিটেকনিক প্রোফাইল',
+    accountSavedNotice: 'প্রোফাইল আপডেট হয়েছে।',
   },
 };
