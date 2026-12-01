@@ -3,14 +3,18 @@ import { Globe, Link2, Lock, X } from 'lucide-react';
 import {
   BATCH_OPTIONS,
   DEPARTMENT_OPTIONS,
-  POLYTECHNIC_OPTIONS,
-  SEMESTER_OPTIONS,
+  EDUCATION_BOARDS,
+  INSTITUTION_TYPES,
+  getSemestersForInstitutionType,
 } from '../constants/academics';
 import { COPY } from '../i18n';
+import { SearchableInstitutionSelect } from './SearchableInstitutionSelect';
 import type { DocumentVisibility, LangCode, UserProfile } from '../types';
 
 export interface ImportUrlMetadata {
   visibility: DocumentVisibility;
+  education_board: string;
+  institution_type: string;
   polytechnic: string;
   department: string;
   semester: string;
@@ -32,12 +36,15 @@ export function ImportUrlModal({ lang, user, onClose, onImport }: ImportUrlModal
   const [visibility, setVisibility] = useState<DocumentVisibility>(
     user?.role === 'author' || user?.role === 'admin' ? 'public' : 'private'
   );
+  const [educationBoard, setEducationBoard] = useState(user?.education_board || '');
+  const [institutionType, setInstitutionType] = useState(user?.institution_type || '');
   const [polytechnic, setPolytechnic] = useState(user?.polytechnic || '');
   const [department, setDepartment] = useState(user?.department || '');
   const [semester, setSemester] = useState(user?.semester || '');
   const [batch, setBatch] = useState(user?.batch || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const availableSemesters = getSemestersForInstitutionType(institutionType);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -54,6 +61,8 @@ export function ImportUrlModal({ lang, user, onClose, onImport }: ImportUrlModal
     try {
       await onImport(url.trim(), title.trim(), {
         visibility: isAuthor ? 'public' : visibility,
+        education_board: educationBoard,
+        institution_type: institutionType,
         polytechnic,
         department,
         semester,
@@ -146,17 +155,52 @@ export function ImportUrlModal({ lang, user, onClose, onImport }: ImportUrlModal
 
           <div className="grid grid-cols-2 gap-2">
             <select
-              value={polytechnic}
-              onChange={(e) => setPolytechnic(e.target.value)}
+              value={educationBoard}
+              onChange={(e) => setEducationBoard(e.target.value)}
               className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
             >
-              <option value="">{t.polytechnicLabel}: {t.anyOption}</option>
-              {POLYTECHNIC_OPTIONS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
+              <option value="">{t.educationBoardLabel}: {t.anyOption}</option>
+              {EDUCATION_BOARDS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {lang === 'bn' ? b.nameBn : b.nameEn}
                 </option>
               ))}
             </select>
+            <select
+              value={institutionType}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                setInstitutionType(nextType);
+                const allowed = getSemestersForInstitutionType(nextType);
+                if (semester && !allowed.includes(semester)) {
+                  setSemester('');
+                }
+              }}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.institutionTypeLabel}: {t.anyOption}</option>
+              {INSTITUTION_TYPES.map((it) => (
+                <option key={it.id} value={it.id}>
+                  {lang === 'bn' ? it.nameBn : it.nameEn}
+                </option>
+              ))}
+            </select>
+            <div className="col-span-2">
+              <SearchableInstitutionSelect
+                lang={lang}
+                compact
+                value={polytechnic}
+                boardId={educationBoard}
+                typeId={institutionType}
+                onChange={(instName, entry) => {
+                  setPolytechnic(instName);
+                  if (entry) {
+                    if (!educationBoard) setEducationBoard(entry.boardId);
+                    if (!institutionType) setInstitutionType(entry.type);
+                  }
+                }}
+              />
+            </div>
             <select
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
@@ -175,7 +219,7 @@ export function ImportUrlModal({ lang, user, onClose, onImport }: ImportUrlModal
               className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
             >
               <option value="">{t.semesterLabel}: {t.anyOption}</option>
-              {SEMESTER_OPTIONS.map((s) => (
+              {availableSemesters.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -184,7 +228,7 @@ export function ImportUrlModal({ lang, user, onClose, onImport }: ImportUrlModal
             <select
               value={batch}
               onChange={(e) => setBatch(e.target.value)}
-              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+              className="col-span-2 h-9 rounded-lg border border-[#E5DFD3] bg-white px-2 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
             >
               <option value="">{t.batchLabel}: {t.anyOption}</option>
               {BATCH_OPTIONS.map((b) => (

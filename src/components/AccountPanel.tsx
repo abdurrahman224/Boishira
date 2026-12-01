@@ -3,11 +3,13 @@ import { Check, GraduationCap, Loader2, LogOut, PenTool, ShieldCheck } from 'luc
 import {
   BATCH_OPTIONS,
   DEPARTMENT_OPTIONS,
-  POLYTECHNIC_OPTIONS,
-  SEMESTER_OPTIONS,
+  EDUCATION_BOARDS,
+  INSTITUTION_TYPES,
+  getSemestersForInstitutionType,
 } from '../constants/academics';
 import { COPY } from '../i18n';
 import { apiFetchJson } from '../utils/api';
+import { SearchableInstitutionSelect } from './SearchableInstitutionSelect';
 import type { LangCode, UserProfile } from '../types';
 
 interface AccountPanelProps {
@@ -20,6 +22,8 @@ interface AccountPanelProps {
 export function AccountPanel({ lang, user, onUpdated, onSignOut }: AccountPanelProps) {
   const t = COPY[lang];
   const [name, setName] = useState(user.name);
+  const [educationBoard, setEducationBoard] = useState(user.education_board || '');
+  const [institutionType, setInstitutionType] = useState(user.institution_type || '');
   const [polytechnic, setPolytechnic] = useState(user.polytechnic || '');
   const [department, setDepartment] = useState(user.department || '');
   const [semester, setSemester] = useState(user.semester || '');
@@ -28,6 +32,8 @@ export function AccountPanel({ lang, user, onUpdated, onSignOut }: AccountPanelP
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState('');
+
+  const availableSemesters = getSemestersForInstitutionType(institutionType);
 
   const roleLabel =
     user.role === 'admin'
@@ -50,6 +56,8 @@ export function AccountPanel({ lang, user, onUpdated, onSignOut }: AccountPanelP
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
+          education_board: educationBoard,
+          institution_type: institutionType,
           polytechnic,
           department,
           semester,
@@ -130,22 +138,66 @@ export function AccountPanel({ lang, user, onUpdated, onSignOut }: AccountPanelP
           )}
 
           <div className="grid grid-cols-1 gap-4 border-t border-[#E5DFD3] pt-5 sm:grid-cols-2 dark:border-[#2E2A24]">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#1E1B18] dark:text-[#EFECE6]">
+                {t.educationBoardLabel}
+              </label>
+              <select
+                value={educationBoard}
+                onChange={(e) => setEducationBoard(e.target.value)}
+                className="h-10 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+              >
+                <option value="">{t.anyOption}</option>
+                {EDUCATION_BOARDS.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {lang === 'bn' ? b.nameBn : b.nameEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#1E1B18] dark:text-[#EFECE6]">
+                {t.institutionTypeLabel}
+              </label>
+              <select
+                value={institutionType}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setInstitutionType(nextType);
+                  const allowed = getSemestersForInstitutionType(nextType);
+                  if (semester && !allowed.includes(semester)) {
+                    setSemester('');
+                  }
+                }}
+                className="h-10 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+              >
+                <option value="">{t.anyOption}</option>
+                {INSTITUTION_TYPES.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {lang === 'bn' ? it.nameBn : it.nameEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-xs font-medium text-[#1E1B18] dark:text-[#EFECE6]">
                 {t.polytechnicLabel}
               </label>
-              <select
+              <SearchableInstitutionSelect
+                lang={lang}
                 value={polytechnic}
-                onChange={(e) => setPolytechnic(e.target.value)}
-                className="h-10 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
-              >
-                <option value="">{t.anyOption}</option>
-                {POLYTECHNIC_OPTIONS.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+                boardId={educationBoard}
+                typeId={institutionType}
+                onChange={(instName, entry) => {
+                  setPolytechnic(instName);
+                  if (entry) {
+                    if (!educationBoard) setEducationBoard(entry.boardId);
+                    if (!institutionType) setInstitutionType(entry.type);
+                  }
+                }}
+              />
             </div>
 
             <div className="sm:col-span-2">
@@ -176,7 +228,7 @@ export function AccountPanel({ lang, user, onUpdated, onSignOut }: AccountPanelP
                 className="h-10 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
               >
                 <option value="">{t.anyOption}</option>
-                {SEMESTER_OPTIONS.map((s) => (
+                {availableSemesters.map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>

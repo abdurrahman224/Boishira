@@ -17,11 +17,13 @@ import {
 import {
   BATCH_OPTIONS,
   DEPARTMENT_OPTIONS,
-  POLYTECHNIC_OPTIONS,
-  SEMESTER_OPTIONS,
+  EDUCATION_BOARDS,
+  INSTITUTION_TYPES,
+  getSemestersForInstitutionType,
 } from '../constants/academics';
 import { COPY } from '../i18n';
 import { apiFetchJson, authFetch } from '../utils/api';
+import { SearchableInstitutionSelect } from './SearchableInstitutionSelect';
 import type { DocumentVisibility, LangCode, PdfDocumentRecord, UserProfile } from '../types';
 
 interface ImageBookModalProps {
@@ -129,10 +131,13 @@ export function ImageBookModal({
   const [visibility, setVisibility] = useState<DocumentVisibility>(
     user?.role === 'author' || user?.role === 'admin' ? 'public' : 'private'
   );
+  const [educationBoard, setEducationBoard] = useState(user?.education_board || '');
+  const [institutionType, setInstitutionType] = useState(user?.institution_type || '');
   const [polytechnic, setPolytechnic] = useState(user?.polytechnic || '');
   const [department, setDepartment] = useState(user?.department || '');
   const [semester, setSemester] = useState(user?.semester || '');
   const [batch, setBatch] = useState(user?.batch || '');
+  const availableSemesters = getSemestersForInstitutionType(institutionType);
 
   const [cameraOpen, setCameraOpen] = useState(initialMode === 'camera');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
@@ -311,6 +316,8 @@ export function ImageBookModal({
             title: trimmedTitle,
             pageCount: items.length,
             visibility: isAuthor ? 'public' : visibility,
+            education_board: educationBoard,
+            institution_type: institutionType,
             polytechnic,
             department,
             semester,
@@ -717,18 +724,56 @@ export function ImageBookModal({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <select
                 disabled={submitting}
-                value={polytechnic}
-                onChange={(e) => setPolytechnic(e.target.value)}
-                aria-label={t.polytechnicLabel}
+                value={educationBoard}
+                onChange={(e) => setEducationBoard(e.target.value)}
+                aria-label={t.educationBoardLabel}
                 className="h-9 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
               >
-                <option value="">{t.polytechnicLabel}: {t.anyOption}</option>
-                {POLYTECHNIC_OPTIONS.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
+                <option value="">{t.educationBoardLabel}: {t.anyOption}</option>
+                {EDUCATION_BOARDS.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {lang === 'bn' ? b.nameBn : b.nameEn}
                   </option>
                 ))}
               </select>
+              <select
+                disabled={submitting}
+                value={institutionType}
+                onChange={(e) => {
+                  const nextType = e.target.value;
+                  setInstitutionType(nextType);
+                  const allowed = getSemestersForInstitutionType(nextType);
+                  if (semester && !allowed.includes(semester)) {
+                    setSemester('');
+                  }
+                }}
+                aria-label={t.institutionTypeLabel}
+                className="h-9 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+              >
+                <option value="">{t.institutionTypeLabel}: {t.anyOption}</option>
+                {INSTITUTION_TYPES.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {lang === 'bn' ? it.nameBn : it.nameEn}
+                  </option>
+                ))}
+              </select>
+              <div className="sm:col-span-2">
+                <SearchableInstitutionSelect
+                  lang={lang}
+                  compact
+                  disabled={submitting}
+                  value={polytechnic}
+                  boardId={educationBoard}
+                  typeId={institutionType}
+                  onChange={(instName, entry) => {
+                    setPolytechnic(instName);
+                    if (entry) {
+                      if (!educationBoard) setEducationBoard(entry.boardId);
+                      if (!institutionType) setInstitutionType(entry.type);
+                    }
+                  }}
+                />
+              </div>
               <select
                 disabled={submitting}
                 value={department}
@@ -751,7 +796,7 @@ export function ImageBookModal({
                 className="h-9 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
               >
                 <option value="">{t.semesterLabel}: {t.anyOption}</option>
-                {SEMESTER_OPTIONS.map((s) => (
+                {availableSemesters.map((s) => (
                   <option key={s} value={s}>
                     {s}
                   </option>
@@ -762,7 +807,7 @@ export function ImageBookModal({
                 value={batch}
                 onChange={(e) => setBatch(e.target.value)}
                 aria-label={t.batchLabel}
-                className="h-9 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+                className="h-9 w-full rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none sm:col-span-2 dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
               >
                 <option value="">{t.batchLabel}: {t.anyOption}</option>
                 {BATCH_OPTIONS.map((b) => (

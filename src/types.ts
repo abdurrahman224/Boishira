@@ -13,6 +13,8 @@ export interface UserProfile {
   name: string;
   email: string;
   role: UserRole;
+  education_board: string;
+  institution_type: string;
   polytechnic: string;
   department: string;
   semester: string;
@@ -57,6 +59,8 @@ export interface PdfDocumentRecord {
   visibility: DocumentVisibility;
   approval_status: ApprovalStatus;
   rejection_reason: string;
+  education_board: string;
+  institution_type: string;
   polytechnic: string;
   department: string;
   semester: string;
@@ -84,6 +88,8 @@ export interface AuthorDashboardData {
     document_id: string;
     document_title: string;
     reader_name: string;
+    education_board?: string;
+    institution_type?: string;
     polytechnic: string;
     semester: string;
     last_page: number;
@@ -98,6 +104,8 @@ export interface AdminUserSummary {
   name: string;
   email: string;
   role: UserRole;
+  education_board?: string;
+  institution_type?: string;
   polytechnic: string;
   department: string;
   semester: string;
@@ -142,6 +150,7 @@ export interface AdminDashboardData {
     document_title: string;
     reader_name: string;
     reader_role: string;
+    education_board?: string;
     polytechnic: string;
     semester: string;
     last_page: number;

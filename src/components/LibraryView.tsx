@@ -7,6 +7,7 @@ import {
   Globe,
   GraduationCap,
   ImagePlus,
+  Layers,
   Link2,
   Lock,
   LogIn,
@@ -26,12 +27,16 @@ import {
 import {
   BATCH_OPTIONS,
   DEPARTMENT_OPTIONS,
-  POLYTECHNIC_OPTIONS,
+  EDUCATION_BOARDS,
+  INSTITUTION_TYPES,
   SEMESTER_OPTIONS,
+  formatBoardName,
   getAcademicMatchScore,
+  getSemestersForInstitutionType,
   type AcademicProfile,
 } from '../constants/academics';
 import { COPY } from '../i18n';
+import { SearchableInstitutionSelect } from './SearchableInstitutionSelect';
 import type { LangCode, NavSection, PdfDocumentRecord, UserProfile } from '../types';
 
 interface LibraryViewProps {
@@ -102,9 +107,13 @@ export function LibraryView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savedProfileFlash, setSavedProfileFlash] = useState(false);
+  const [groupBySemester, setGroupBySemester] = useState(false);
+  const [activeSemesterTab, setActiveSemesterTab] = useState('');
   const titleClickTimerRef = useRef<number | null>(null);
 
   const [academicFilter, setAcademicFilter] = useState<AcademicProfile>({
+    education_board: user?.education_board || '',
+    institution_type: user?.institution_type || '',
     polytechnic: user?.polytechnic || '',
     department: user?.department || '',
     semester: user?.semester || '',
@@ -113,12 +122,22 @@ export function LibraryView({
 
   useEffect(() => {
     setAcademicFilter({
+      education_board: user?.education_board || '',
+      institution_type: user?.institution_type || '',
       polytechnic: user?.polytechnic || '',
       department: user?.department || '',
       semester: user?.semester || '',
       batch: user?.batch || '',
     });
-  }, [user?.id, user?.polytechnic, user?.department, user?.semester, user?.batch]);
+  }, [
+    user?.id,
+    user?.education_board,
+    user?.institution_type,
+    user?.polytechnic,
+    user?.department,
+    user?.semester,
+    user?.batch,
+  ]);
 
   const commitRename = async (doc: PdfDocumentRecord) => {
     const trimmed = titleDraft.trim();
@@ -156,7 +175,8 @@ export function LibraryView({
   const inFreeCatalogView = activeNav === 'catalog' || selectedCategory === 'Free';
 
   const hasActiveAcademicProfile = Boolean(
-    academicFilter.polytechnic ||
+    academicFilter.education_board ||
+      academicFilter.polytechnic ||
       academicFilter.department ||
       academicFilter.semester ||
       academicFilter.batch
@@ -164,11 +184,50 @@ export function LibraryView({
 
   const profileDirty = Boolean(
     user &&
-      (academicFilter.polytechnic !== (user.polytechnic || '') ||
+      ((academicFilter.education_board || '') !== (user.education_board || '') ||
+        (academicFilter.institution_type || '') !== (user.institution_type || '') ||
+        academicFilter.polytechnic !== (user.polytechnic || '') ||
         academicFilter.department !== (user.department || '') ||
         academicFilter.semester !== (user.semester || '') ||
         academicFilter.batch !== (user.batch || ''))
   );
+
+  const availableSemesters = useMemo(
+    () => getSemestersForInstitutionType(academicFilter.institution_type),
+    [academicFilter.institution_type]
+  );
+
+  const visibleDocuments = useMemo(() => {
+    let list = documents;
+    if (academicFilter.education_board && inFreeCatalogView) {
+      // Do not hide non-board books completely when browsing All, but in Free Catalog let board filter highlight + optional semester tab filter narrow cleanly
+    }
+    if (activeSemesterTab) {
+      list = list.filter((d) => d.semester === activeSemesterTab);
+    }
+    return list;
+  }, [documents, activeSemesterTab, academicFilter.education_board, inFreeCatalogView]);
+
+  const semesterGroups = useMemo(() => {
+    const map = new Map<string, PdfDocumentRecord[]>();
+    for (const d of visibleDocuments) {
+      const key = d.semester?.trim() || '__unspecified__';
+      const arr = map.get(key) ?? [];
+      arr.push(d);
+      map.set(key, arr);
+    }
+    const orderIndex = new Map<string, number>(
+      SEMESTER_OPTIONS.map((sem, idx) => [sem, idx])
+    );
+    return Array.from(map.entries()).sort(([a], [b]) => {
+      if (a === '__unspecified__') return 1;
+      if (b === '__unspecified__') return -1;
+      const idxA = orderIndex.get(a) ?? 999;
+      const idxB = orderIndex.get(b) ?? 999;
+      if (idxA !== idxB) return idxA - idxB;
+      return a.localeCompare(b);
+    });
+  }, [visibleDocuments]);
 
   const handleSaveAcademic = async () => {
     if (!user) return;
@@ -187,10 +246,10 @@ export function LibraryView({
     const results: Array<{
       doc: PdfDocumentRecord;
       score: number;
-      reasons: Array<'sameBatchSemester' | 'samePolytechnic' | 'sameSemester' | 'sameDepartment'>;
+      reasons: Array<'sameBatchSemester' | 'samePolytechnic' | 'sameSemester' | 'sameDepartment' | 'sameBoard'>;
     }> = [];
 
-    for (const doc of documents) {
+    for (const doc of visibleDocuments) {
       if (doc.visibility !== 'public' || doc.approval_status !== 'approved') continue;
       const { score, reasons } = getAcademicMatchScore(doc, academicFilter);
       if (score > 0) {
@@ -198,18 +257,19 @@ export function LibraryView({
       }
     }
     return results.sort((a, b) => b.score - a.score);
-  }, [documents, academicFilter, hasActiveAcademicProfile]);
+  }, [visibleDocuments, academicFilter, hasActiveAcademicProfile]);
 
   const suggestedIds = useMemo(
     () => new Set(suggestedMatches.map((m) => m.doc.id)),
     [suggestedMatches]
   );
 
-  const uploadedDocs = documents.filter((d) => d.source_type !== 'library');
-  const libraryDocs = documents.filter((d) => d.source_type === 'library');
+  const uploadedDocs = visibleDocuments.filter((d) => d.source_type !== 'library');
+  const libraryDocs = visibleDocuments.filter((d) => d.source_type === 'library');
   const splitBySection =
     selectedCategory === 'All' &&
     activeNav === 'library' &&
+    !groupBySemester &&
     uploadedDocs.length > 0 &&
     libraryDocs.length > 0;
 
@@ -220,13 +280,14 @@ export function LibraryView({
   };
 
   const formatMatchReasons = (
-    reasons: Array<'sameBatchSemester' | 'samePolytechnic' | 'sameSemester' | 'sameDepartment'>
+    reasons: Array<'sameBatchSemester' | 'samePolytechnic' | 'sameSemester' | 'sameDepartment' | 'sameBoard'>
   ): string => {
     const map = {
       sameBatchSemester: t.matchSameBatchSemester,
       sameSemester: t.matchSameSemester,
       samePolytechnic: t.matchSamePolytechnic,
       sameDepartment: t.matchSameDepartment,
+      sameBoard: t.matchSameBoard,
     };
     return reasons.map((r) => map[r]).join(' · ');
   };
@@ -244,7 +305,10 @@ export function LibraryView({
       ownerEditable &&
       (doc.owner_role === 'user' || user?.role === 'admin');
 
-    const academicLine = [doc.semester, doc.batch, doc.polytechnic].filter(Boolean).join(' · ');
+    const boardLabel = doc.education_board ? formatBoardName(doc.education_board, lang) : '';
+    const academicLine = [boardLabel, doc.semester, doc.batch, doc.polytechnic]
+      .filter(Boolean)
+      .join(' · ');
     const visibilityStatusLine =
       doc.source_type === 'library'
         ? t.freeCategory
@@ -682,7 +746,7 @@ export function LibraryView({
         </div>
       </section>
 
-      {/* Polytechnic / Department / Semester / Batch Selector for Cross-Polytechnic Suggestions */}
+      {/* Bangladesh Education Board / Institution / Department / Semester / Batch Selector */}
       {(inFreeCatalogView || selectedCategory === 'All') && (
         <section className="mt-5 rounded-xl border border-[#E5DFD3] bg-[#FCFBF8] p-4 dark:border-[#2E2A24] dark:bg-[#1C1A17]">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -690,7 +754,7 @@ export function LibraryView({
               <GraduationCap className="h-4 w-4 text-[#234E3E] dark:text-[#6EE7B7]" />
               <span>{t.academicFilterTitle}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {savedProfileFlash && (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-[#234E3E] dark:text-[#6EE7B7]">
                   <Check className="h-3.5 w-3.5" />
@@ -707,25 +771,77 @@ export function LibraryView({
                   {t.saveAcademicProfile}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setGroupBySemester((prev) => !prev)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  groupBySemester
+                    ? 'border-[#234E3E] bg-[#234E3E] text-[#FCFBF8]'
+                    : 'border-[#E5DFD3] bg-white text-[#1E1B18] hover:bg-[#EFECE4] dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>{t.semesterGroupToggle}</span>
+              </button>
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             <select
-              value={academicFilter.polytechnic}
+              value={academicFilter.education_board || ''}
               onChange={(e) =>
-                setAcademicFilter((p) => ({ ...p, polytechnic: e.target.value }))
+                setAcademicFilter((p) => ({ ...p, education_board: e.target.value }))
               }
-              aria-label={t.polytechnicLabel}
+              aria-label={t.educationBoardLabel}
               className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
             >
-              <option value="">{t.polytechnicLabel}: {t.anyOption}</option>
-              {POLYTECHNIC_OPTIONS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
+              <option value="">{t.educationBoardLabel}: {t.anyOption}</option>
+              {EDUCATION_BOARDS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {lang === 'bn' ? b.nameBn : b.nameEn}
                 </option>
               ))}
             </select>
+
+            <select
+              value={academicFilter.institution_type || ''}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                const allowed = getSemestersForInstitutionType(nextType);
+                setAcademicFilter((p) => ({
+                  ...p,
+                  institution_type: nextType,
+                  semester: p.semester && !allowed.includes(p.semester) ? '' : p.semester,
+                }));
+              }}
+              aria-label={t.institutionTypeLabel}
+              className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
+            >
+              <option value="">{t.institutionTypeLabel}: {t.anyOption}</option>
+              {INSTITUTION_TYPES.map((it) => (
+                <option key={it.id} value={it.id}>
+                  {lang === 'bn' ? it.nameBn : it.nameEn}
+                </option>
+              ))}
+            </select>
+
+            <SearchableInstitutionSelect
+              lang={lang}
+              compact
+              value={academicFilter.polytechnic}
+              boardId={academicFilter.education_board}
+              typeId={academicFilter.institution_type}
+              onChange={(instName, entry) =>
+                setAcademicFilter((p) => ({
+                  ...p,
+                  polytechnic: instName,
+                  education_board:
+                    entry && !p.education_board ? entry.boardId : p.education_board,
+                  institution_type:
+                    entry && !p.institution_type ? entry.type : p.institution_type,
+                }))
+              }
+            />
 
             <select
               value={academicFilter.department}
@@ -752,7 +868,7 @@ export function LibraryView({
               className="h-9 rounded-lg border border-[#E5DFD3] bg-white px-2.5 text-xs text-[#1E1B18] focus:border-[#234E3E] focus:outline-none dark:border-[#2E2A24] dark:bg-[#151310] dark:text-[#EFECE6]"
             >
               <option value="">{t.semesterLabel}: {t.anyOption}</option>
-              {SEMESTER_OPTIONS.map((s) => (
+              {availableSemesters.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -773,6 +889,40 @@ export function LibraryView({
               ))}
             </select>
           </div>
+
+          {/* Quick Semester / Class Selector Strip */}
+          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-[#E5DFD3]/70 pt-3 dark:border-[#2E2A24]/70">
+            <button
+              type="button"
+              onClick={() => setActiveSemesterTab('')}
+              className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                activeSemesterTab === ''
+                  ? 'bg-[#234E3E] text-[#FCFBF8]'
+                  : 'bg-[#F6F3EC] text-[#6E675F] hover:text-[#1E1B18] dark:bg-[#151310] dark:text-[#A8A095]'
+              }`}
+            >
+              {t.allSemestersLabel}
+            </button>
+            {availableSemesters.slice(0, 12).map((sem) => {
+              const count = documents.filter((d) => d.semester === sem).length;
+              const active = activeSemesterTab === sem;
+              return (
+                <button
+                  key={sem}
+                  type="button"
+                  onClick={() => setActiveSemesterTab(active ? '' : sem)}
+                  className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-[#234E3E] text-[#FCFBF8]'
+                      : 'bg-[#F6F3EC] text-[#6E675F] hover:text-[#1E1B18] dark:bg-[#151310] dark:text-[#A8A095]'
+                  }`}
+                >
+                  {sem}
+                  {count > 0 ? ` (${count})` : ''}
+                </button>
+              );
+            })}
+          </div>
         </section>
       )}
 
@@ -787,7 +937,7 @@ export function LibraryView({
               />
             ))}
           </div>
-        ) : documents.length === 0 ? (
+        ) : visibleDocuments.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-[#E5DFD3] bg-[#FCFBF8] px-6 py-16 text-center dark:border-[#2E2A24] dark:bg-[#1C1A17]">
             <FileText className="h-8 w-8 text-[#8A8277]" aria-hidden="true" />
             <p className="mt-3 text-sm font-medium text-[#1E1B18] dark:text-[#EFECE6]">
@@ -800,7 +950,7 @@ export function LibraryView({
           </div>
         ) : (
           <>
-            {/* Cross-Polytechnic Suggested Books Section */}
+            {/* Cross-Institution Suggested Books Section */}
             {suggestedMatches.length > 0 && (inFreeCatalogView || selectedCategory === 'All') && (
               <div className="rounded-xl border border-[#234E3E]/25 bg-[#EEF4F0]/55 p-5 dark:border-[#3D7A62]/40 dark:bg-[#1E2E26]/40">
                 <div className="mb-4">
@@ -823,7 +973,23 @@ export function LibraryView({
               </div>
             )}
 
-            {splitBySection ? (
+            {groupBySemester ? (
+              <div className="space-y-8">
+                {semesterGroups.map(([semKey, groupDocs]) => (
+                  <div key={semKey}>
+                    <div className="mb-3.5 flex items-center justify-between border-b border-[#E5DFD3] pb-2 dark:border-[#2E2A24]">
+                      <h2 className="text-xs font-semibold tracking-wide text-[#234E3E] uppercase dark:text-[#6EE7B7]">
+                        {semKey === '__unspecified__' ? t.unspecifiedSemesterLabel : semKey} (
+                        {groupDocs.length})
+                      </h2>
+                    </div>
+                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                      {groupDocs.map((d) => renderBookCard(d))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : splitBySection ? (
               <>
                 <div>
                   <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
@@ -848,13 +1014,13 @@ export function LibraryView({
                 {inFreeCatalogView && suggestedMatches.length > 0 && (
                   <h2 className="mb-3.5 text-xs font-semibold tracking-wide text-[#6E675F] uppercase dark:text-[#A8A095]">
                     {t.freeCatalogTitle} (
-                    {documents.filter((d) => !suggestedIds.has(d.id)).length})
+                    {visibleDocuments.filter((d) => !suggestedIds.has(d.id)).length})
                   </h2>
                 )}
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                   {(inFreeCatalogView && suggestedMatches.length > 0
-                    ? documents.filter((d) => !suggestedIds.has(d.id))
-                    : documents
+                    ? visibleDocuments.filter((d) => !suggestedIds.has(d.id))
+                    : visibleDocuments
                   ).map((d) => renderBookCard(d))}
                 </div>
               </div>
