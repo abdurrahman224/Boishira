@@ -182,9 +182,28 @@ function PageThumbnail({
   hasBookmark: boolean;
   onSelect: () => void;
 }) {
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '200px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
     let cancelled = false;
     let task: RenderTask | null = null;
 
@@ -215,10 +234,11 @@ function PageThumbnail({
         // ignore
       }
     };
-  }, [pdf, pageNumber]);
+  }, [pdf, pageNumber, visible]);
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onSelect}
       className={`flex flex-col items-center rounded-lg border p-2 transition-colors cursor-pointer ${
@@ -227,7 +247,7 @@ function PageThumbnail({
           : 'border-[#E5DFD3] bg-[#FCFBF8] hover:border-[#C8BFA8] dark:border-[#2E2A24] dark:bg-[#1C1A17]'
       }`}
     >
-      <div className="relative w-full overflow-hidden rounded border border-[#E5DFD3] bg-white dark:border-[#2E2A24]">
+      <div className="relative min-h-[96px] w-full overflow-hidden rounded border border-[#E5DFD3] bg-white dark:border-[#2E2A24]">
         <canvas ref={canvasRef} className="block w-full" />
         {hasBookmark && (
           <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded bg-[#B45309] text-white">
@@ -259,6 +279,7 @@ export function PdfReaderView({
 
   const [pdfProxy, setPdfProxy] = useState<PDFDocumentProxy | null>(null);
   const [pdfLoading, setPdfLoading] = useState(true);
+  const [pdfLoadProgress, setPdfLoadProgress] = useState<number | null>(null);
   const [pdfError, setPdfError] = useState('');
   const [numPages, setNumPages] = useState(doc.page_count);
   const [currentPage, setCurrentPage] = useState(doc.last_page || 1);
@@ -342,6 +363,7 @@ export function PdfReaderView({
   const initialOcrMapRef = useRef<Map<number, ExtractedPageText>>(
     new Map(initialOcrPages.map((p) => [p.pageNumber, p]))
   );
+  const extractedPageSetRef = useRef<Set<number>>(new Set());
   const copyNoticeTimerRef = useRef<number | null>(null);
 
   const [editingTitle, setEditingTitle] = useState(false);
@@ -487,27 +509,77 @@ export function PdfReaderView({
     };
   }, [viewMode, zoom, areaDrawMode, currentPage, numPages]);
 
-  // Load PDF document
+  // Load PDF document (disableRange avoids proxy HTTP 206 stalls so all pages of large 20-25 MB PDFs load reliably)
   useEffect(() => {
     let active = true;
     setPdfLoading(true);
+    setPdfLoadProgress(null);
     setPdfError('');
+    extractedPageSetRef.current = new Set();
 
-    const loadingTask = getDocument({ url: `/api/documents/${doc.id}/file` });
+    const loadingTask = getDocument({
+      url: `/api/documents/${doc.id}/file`,
+      disableRange: true,
+      disableStream: false,
+      disableAutoFetch: false,
+    });
+
+    loadingTask.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
+      if (!active || !total || total <= 0) return;
+      setPdfLoadProgress(Math.min(100, Math.round((loaded / total) * 100)));
+    };
+
+    const extractPageIntoState = async (pdf: PDFDocumentProxy, pageNum: number) => {
+      if (!active || extractedPageSetRef.current.has(pageNum)) return;
+      extractedPageSetRef.current.add(pageNum);
+      try {
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        if (!active) return;
+        const grouped = groupTextItemsIntoParagraphs(
+          content.items as Array<{ str: string; transform?: number[]; hasEOL?: boolean }>
+        );
+        const savedOcr = initialOcrMapRef.current.get(pageNum);
+        const nextEntry: ExtractedPageText =
+          !grouped.rawText.trim() && savedOcr && savedOcr.rawText.trim()
+            ? savedOcr
+            : {
+                pageNumber: pageNum,
+                paragraphs: grouped.paragraphs,
+                rawText: grouped.rawText,
+              };
+
+        setExtractedPages((prev) => {
+          const rest = prev.filter((item) => item.pageNumber !== pageNum);
+          return [...rest, nextEntry].sort((a, b) => a.pageNumber - b.pageNumber);
+        });
+      } catch {
+        const savedOcr = initialOcrMapRef.current.get(pageNum);
+        if (savedOcr) {
+          setExtractedPages((prev) => {
+            if (prev.some((item) => item.pageNumber === pageNum)) return prev;
+            return [...prev, savedOcr].sort((a, b) => a.pageNumber - b.pageNumber);
+          });
+        }
+      }
+    };
+
     loadingTask.promise
       .then(async (pdf) => {
         if (!active) return;
         setPdfProxy(pdf);
         setNumPages(pdf.numPages);
         setPdfLoading(false);
+        setPdfLoadProgress(null);
         if (pdf.numPages !== doc.page_count) {
           void onUpdateDocument(doc.id, { page_count: pdf.numPages });
         }
 
         try {
-          const firstPage = await pdf.getPage(1);
+          const initialTargetPage = Math.max(1, Math.min(pdf.numPages, doc.last_page || 1));
+          const samplePage = await pdf.getPage(initialTargetPage);
           if (active) {
-            const vp = firstPage.getViewport({ scale: 1 });
+            const vp = samplePage.getViewport({ scale: 1 });
             setDefaultPageSize({ width: vp.width, height: vp.height });
           }
         } catch {
@@ -547,31 +619,13 @@ export function PdfReaderView({
           // optional
         }
 
-        const pagesText: ExtractedPageText[] = [];
+        // Wait briefly so visible pages render first, then extract text gently in the background without choking the worker
+        await new Promise((r) => setTimeout(r, 350));
         for (let p = 1; p <= pdf.numPages; p++) {
           if (!active) return;
-          try {
-            const page = await pdf.getPage(p);
-            const content = await page.getTextContent();
-            const grouped = groupTextItemsIntoParagraphs(
-              content.items as Array<{ str: string; transform?: number[]; hasEOL?: boolean }>
-            );
-            const savedOcr = initialOcrMapRef.current.get(p);
-            if (!grouped.rawText.trim() && savedOcr && savedOcr.rawText.trim()) {
-              pagesText.push(savedOcr);
-            } else {
-              pagesText.push({
-                pageNumber: p,
-                paragraphs: grouped.paragraphs,
-                rawText: grouped.rawText,
-              });
-            }
-          } catch {
-            const savedOcr = initialOcrMapRef.current.get(p);
-            pagesText.push(savedOcr ?? { pageNumber: p, paragraphs: [], rawText: '' });
-          }
-          if (active && (p === 1 || p % 8 === 0 || p === pdf.numPages)) {
-            setExtractedPages([...pagesText]);
+          await extractPageIntoState(pdf, p);
+          if (p % 2 === 0) {
+            await new Promise((r) => setTimeout(r, 35));
           }
         }
       })
@@ -579,6 +633,7 @@ export function PdfReaderView({
         if (!active) return;
         setPdfError(err instanceof Error ? err.message : 'Unable to load PDF.');
         setPdfLoading(false);
+        setPdfLoadProgress(null);
       });
 
     return () => {
@@ -2295,8 +2350,13 @@ export function PdfReaderView({
           className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-4 sm:p-8 touch-pan-x touch-pan-y"
         >
           {pdfLoading ? (
-            <div className="flex h-full items-center justify-center">
+            <div className="flex h-full flex-col items-center justify-center gap-2.5 text-xs text-[#6E675F] dark:text-[#A8A095]">
               <Loader2 className="h-6 w-6 animate-spin text-[#234E3E]" />
+              {pdfLoadProgress !== null && (
+                <span className="font-mono-tabular">
+                  {t.loadingPdfProgress} {pdfLoadProgress}%
+                </span>
+              )}
             </div>
           ) : pdfError ? (
             <div className="mx-auto max-w-md rounded-xl border border-red-200 bg-[#FCFBF8] p-6 text-center text-sm text-red-700">
@@ -2310,7 +2370,7 @@ export function PdfReaderView({
                   pdfProxy={pdfProxy}
                   pageNumber={pg}
                   zoom={zoom}
-                  shouldRender={Math.abs(pg - currentPage) <= 2}
+                  shouldRender={Math.abs(pg - currentPage) <= 3}
                   defaultSize={pageSizesRef.current[pg] ?? defaultPageSize}
                   pageHighlights={highlights.filter((h) => h.page_number === pg)}
                   activeHighlightColor={activeHighlightColor}

@@ -91,6 +91,26 @@ try {
   // ignore migration check failure
 }
 
+try {
+  db.exec(`
+    UPDATE documents
+    SET category = 'Technology'
+    WHERE category = 'Open Source';
+
+    UPDATE documents
+    SET title = 'Software Engineering Collaboration Handbook',
+        description = 'A practical engineering field guide covering Git branching workflows, code review etiquette, and sustainable team stewardship.'
+    WHERE id = 'lib-opensource-handbook' AND title LIKE '%Open Source%';
+
+    UPDATE bookmarks
+    SET label = 'Core Collaboration Principles',
+        note = 'Overview of team collaboration and transparency.'
+    WHERE document_id = 'lib-opensource-handbook' AND label = 'Core Open Source Principles';
+  `);
+} catch {
+  // ignore cleanup migration failure
+}
+
 export interface DocumentRow {
   id: string;
   title: string;

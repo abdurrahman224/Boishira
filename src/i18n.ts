@@ -7,9 +7,12 @@ export const COPY: Record<
     navLibrary: string;
     navBookmarked: string;
     navCatalog: string;
-    navOpenSource: string;
     uploadPdf: string;
     uploading: string;
+    uploadModalTitle: string;
+    finalizingPdf: string;
+    cancelUpload: string;
+    loadingPdfProgress: string;
     importUrl: string;
     searchPlaceholder: string;
     dropOverlay: string;
@@ -56,10 +59,6 @@ export const COPY: Record<
     importUrlTitle: string;
     importUrlPlaceholder: string;
     importUrlButton: string;
-    openSourceTitle: string;
-    openSourceDesc: string;
-    copySql: string;
-    copiedSql: string;
     close: string;
     pageWord: string;
     fitWidth: string;
@@ -104,9 +103,12 @@ export const COPY: Record<
     navLibrary: 'Library',
     navBookmarked: 'Bookmarked',
     navCatalog: 'Free Books',
-    navOpenSource: 'Open Source',
     uploadPdf: 'Upload PDF',
     uploading: 'Uploading...',
+    uploadModalTitle: 'Uploading PDF',
+    finalizingPdf: 'Processing PDF...',
+    cancelUpload: 'Cancel upload',
+    loadingPdfProgress: 'Loading PDF...',
     importUrl: 'URL',
     searchPlaceholder: 'Search books...',
     dropOverlay: 'Drop PDF or images to upload',
@@ -153,10 +155,6 @@ export const COPY: Record<
     importUrlTitle: 'Import PDF URL',
     importUrlPlaceholder: 'https://example.org/book.pdf',
     importUrlButton: 'Import',
-    openSourceTitle: 'OpenFolio — Open Source',
-    openSourceDesc: 'MIT-licensed open-source PDF reader built with React, Tailwind CSS, PDF.js, and Gemini AI.',
-    copySql: 'Copy SQL',
-    copiedSql: 'Copied',
     close: 'Close',
     pageWord: 'Page',
     fitWidth: 'Fit',
@@ -200,9 +198,12 @@ export const COPY: Record<
     navLibrary: 'লাইব্রেরি',
     navBookmarked: 'বুকমার্ক',
     navCatalog: 'ফ্রি বই',
-    navOpenSource: 'ওপেন সোর্স',
     uploadPdf: 'আপলোড পিডিএফ',
     uploading: 'আপলোড হচ্ছে...',
+    uploadModalTitle: 'পিডিএফ আপলোড হচ্ছে',
+    finalizingPdf: 'পিডিএফ প্রস্তুত হচ্ছে...',
+    cancelUpload: 'আপলোড বাতিল',
+    loadingPdfProgress: 'পিডিএফ লোড হচ্ছে...',
     importUrl: 'লিংক',
     searchPlaceholder: 'বই খুঁজুন...',
     dropOverlay: 'পিডিএফ বা ছবি এখানে ছাড়ুন',
@@ -249,10 +250,6 @@ export const COPY: Record<
     importUrlTitle: 'লিংক থেকে পিডিএফ',
     importUrlPlaceholder: 'https://example.org/book.pdf',
     importUrlButton: 'ইমপোর্ট',
-    openSourceTitle: 'OpenFolio — ওপেন সোর্স',
-    openSourceDesc: 'MIT লাইসেন্সযুক্ত ওপেন-সোর্স পিডিএফ রিডার — React, Tailwind CSS, PDF.js ও Gemini AI।',
-    copySql: 'SQL কপি',
-    copiedSql: 'কপি হয়েছে',
     close: 'বন্ধ',
     pageWord: 'পৃষ্ঠা',
     fitWidth: 'ফিট',

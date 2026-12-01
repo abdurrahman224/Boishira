@@ -4,6 +4,7 @@ import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import express from 'express';
 import multer from 'multer';
 import { PDFDocument } from 'pdf-lib';
@@ -35,7 +36,7 @@ const PORT = 3000;
 const MAX_PDF_BYTES = 250 * 1024 * 1024; // 250 MB
 const MAX_URL_PDF_BYTES = 100 * 1024 * 1024; // 100 MB
 const CHUNK_SIZE_BYTES = 1024 * 1024; // 1 MB per chunk for reliable proxy traversal
-const SMALL_PDF_PARSE_LIMIT = 15 * 1024 * 1024; // 15 MB threshold for full pdf-lib parse
+const SMALL_PDF_PARSE_LIMIT = 64 * 1024 * 1024; // 64 MB threshold for full pdf-lib metadata & page count parse
 const TMP_UPLOAD_DIR = path.resolve(path.dirname(PDF_DIR), 'tmp_uploads');
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -134,25 +135,80 @@ function writeUploadMeta(meta: UploadSessionMeta): void {
   fs.writeFileSync(metaPath, JSON.stringify(meta));
 }
 
+function countPagesInLatinText(text: string): { pages: number; countFieldMax: number } {
+  const matches = text.match(/\/Type\s*\/Page\b(?!s)/g);
+  const pages = matches ? matches.length : 0;
+  let countFieldMax = 0;
+  for (const m of text.matchAll(/\/Type\s*\/Pages\b[\s\S]{0,200}?\/Count\s+(\d+)/g)) {
+    const count = Number(m[1]);
+    if (Number.isFinite(count) && count > countFieldMax && count < 100000) {
+      countFieldMax = count;
+    }
+  }
+  return { pages, countFieldMax };
+}
+
+function scanObjStmPages(buf: Buffer): { objStmPages: number; objStmCountMax: number } {
+  let objStmPages = 0;
+  let objStmCountMax = 0;
+  let searchPos = 0;
+  while (searchPos < buf.length) {
+    const idx = buf.indexOf('/ObjStm', searchPos);
+    if (idx === -1) break;
+    searchPos = idx + 7;
+    const dictSlice = buf.subarray(Math.max(0, idx - 256), Math.min(buf.length, idx + 512));
+    if (!/\/Type\s*\/ObjStm\b/.test(dictSlice.toString('latin1'))) continue;
+    const streamKw = buf.indexOf('stream', idx);
+    if (streamKw === -1 || streamKw - idx > 512) continue;
+    let start = streamKw + 6;
+    if (buf[start] === 0x0d && buf[start + 1] === 0x0a) start += 2;
+    else if (buf[start] === 0x0a || buf[start] === 0x0d) start += 1;
+    const endKw = buf.indexOf('endstream', start);
+    if (endKw === -1 || endKw - start > 4 * 1024 * 1024) continue;
+    try {
+      const inflated = zlib.inflateSync(buf.subarray(start, endKw)).toString('latin1');
+      const res = countPagesInLatinText(inflated);
+      objStmPages += res.pages;
+      if (res.countFieldMax > objStmCountMax) objStmCountMax = res.countFieldMax;
+    } catch {
+      // ignore non-flate or partial object stream
+    }
+  }
+  return { objStmPages, objStmCountMax };
+}
+
 async function countPdfPagesStreaming(filePath: string): Promise<number> {
   return new Promise((resolve) => {
     let total = 0;
-    let tail = '';
+    let maxPagesCount = 0;
+    let tail: Buffer = Buffer.alloc(0);
     const stream = fs.createReadStream(filePath, { highWaterMark: 2 * 1024 * 1024 });
     stream.on('data', (chunk: Buffer | string) => {
-      const str = typeof chunk === 'string' ? chunk : chunk.toString('latin1');
-      const combined = tail + str;
-      const searchWindow = combined.length > 48 ? combined.slice(0, -48) : combined;
-      const matches = searchWindow.match(/\/Type\s*\/Page\b(?!s)/g);
-      if (matches) {
-        total += matches.length;
-      }
-      tail = combined.slice(-48);
+      const chunkBuf = typeof chunk === 'string' ? Buffer.from(chunk, 'latin1') : chunk;
+      const combined = tail.length > 0 ? Buffer.concat([tail, chunkBuf]) : chunkBuf;
+      const searchSlice = combined.length > 4096 ? combined.subarray(0, combined.length - 4096) : combined;
+      const res = countPagesInLatinText(searchSlice.toString('latin1'));
+      total += res.pages;
+      if (res.countFieldMax > maxPagesCount) maxPagesCount = res.countFieldMax;
+      tail = combined.subarray(Math.max(0, combined.length - 4096));
     });
     stream.on('end', () => {
-      const matches = tail.match(/\/Type\s*\/Page\b(?!s)/g);
-      if (matches) total += matches.length;
-      resolve(Math.max(1, total));
+      const res = countPagesInLatinText(tail.toString('latin1'));
+      total += res.pages;
+      if (res.countFieldMax > maxPagesCount) maxPagesCount = res.countFieldMax;
+      if (total === 0 && maxPagesCount === 0) {
+        try {
+          const stat = fs.statSync(filePath);
+          if (stat.size <= 128 * 1024 * 1024) {
+            const objRes = scanObjStmPages(fs.readFileSync(filePath));
+            total += objRes.objStmPages;
+            if (objRes.objStmCountMax > maxPagesCount) maxPagesCount = objRes.objStmCountMax;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      resolve(Math.max(1, total, maxPagesCount));
     });
     stream.on('error', () => resolve(1));
   });
@@ -167,7 +223,7 @@ async function extractPdfMetadataFromFile(filePath: string): Promise<{
   pdfAuthor: string;
 }> {
   const stat = fs.statSync(filePath);
-  const headSize = Math.min(1024, stat.size);
+  const headSize = Math.min(2048, stat.size);
   const head = Buffer.alloc(headSize);
   const fd = fs.openSync(filePath, 'r');
   try {
@@ -208,19 +264,20 @@ async function extractPdfMetadataFromFile(filePath: string): Promise<{
       };
     } catch {
       const latin = cleanBuffer.toString('latin1');
-      const pageMatches = latin.match(/\/Type\s*\/Page\b(?!s)/g);
+      const direct = countPagesInLatinText(latin);
+      const objRes = direct.pages === 0 && direct.countFieldMax === 0 ? scanObjStmPages(cleanBuffer) : { objStmPages: 0, objStmCountMax: 0 };
       return {
         isValidPdf: true,
         magicOffset,
         cleanSize,
-        pageCount: Math.max(1, pageMatches ? pageMatches.length : 1),
+        pageCount: Math.max(1, direct.pages, direct.countFieldMax, objRes.objStmPages, objRes.objStmCountMax),
         pdfTitle: '',
         pdfAuthor: '',
       };
     }
   }
 
-  // For large PDFs (> 15 MB), count pages via streaming without loading the whole file into RAM.
+  // For very large PDFs (> 64 MB), count pages via streaming without loading the whole file into RAM.
   const streamedPages = await countPdfPagesStreaming(filePath);
   return {
     isValidPdf: true,
@@ -344,7 +401,7 @@ app.get('/api/documents', (req, res) => {
 
     let docs = listDocuments();
     if (starredOnly) {
-      docs = docs.filter((d) => d.is_starred === 1);
+      docs = docs.filter((d) => d.is_starred === 1 || Number(d.bookmark_count ?? 0) > 0);
     }
     if (category && category !== 'All' && category !== 'Bookmarked') {
       docs = docs.filter((d) => d.category.toLowerCase() === category.toLowerCase());
@@ -510,7 +567,7 @@ app.post(
 
       let dataToWrite = chunk;
       if (meta.receivedBytes === 0) {
-        const head = chunk.subarray(0, Math.min(1024, chunk.length));
+        const head = chunk.subarray(0, Math.min(2048, chunk.length));
         const magicOffset = head.indexOf('%PDF-');
         if (magicOffset === -1) {
           removeFileQuietly(partPath);
@@ -765,7 +822,7 @@ app.post('/api/documents/import-url', async (req, res) => {
       id,
       title: (customTitle || pdfTitle || urlBaseName || 'Imported PDF').slice(0, 180),
       author: parsedUrl.hostname,
-      category: 'Open Source',
+      category: 'Uploaded',
       description: `Imported from ${parsedUrl.hostname} · ${pageCount} pages`,
       filename: storedFilename,
       file_size: cleanSize,

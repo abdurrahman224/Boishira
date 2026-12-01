@@ -38,7 +38,7 @@ interface LibraryViewProps {
 }
 
 const BOOK_CLOTH_PALETTE: Record<string, string> = {
-  'Open Source': 'bg-[#234E3E]',
+  Technology: 'bg-[#234E3E]',
   Engineering: 'bg-[#243B53]',
   Literature: 'bg-[#6E2C36]',
   Science: 'bg-[#5B4636]',
@@ -92,7 +92,9 @@ export function LibraryView({
     const files = Array.from(e.dataTransfer.files ?? []);
     if (files.length === 0) return;
 
-    const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+    const imageFiles = files.filter(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name)
+    );
     if (imageFiles.length > 0 && !files[0].name.toLowerCase().endsWith('.pdf')) {
       onOpenImagesModal(imageFiles);
       return;

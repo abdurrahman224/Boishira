@@ -29,27 +29,27 @@ interface SeedBookSpec {
 const SEED_BOOKS: SeedBookSpec[] = [
   {
     id: 'lib-opensource-handbook',
-    title: 'The Open Source Collaboration Handbook',
+    title: 'Software Engineering Collaboration Handbook',
     author: 'OpenFolio Collective',
-    category: 'Open Source',
-    description: 'A practical open-source field guide covering MIT licensing, Git branching workflows, code review etiquette, and sustainable community stewardship.',
+    category: 'Technology',
+    description: 'A practical engineering field guide covering Git branching workflows, code review etiquette, and sustainable team stewardship.',
     filename: 'open-source-collaboration-handbook.pdf',
     is_starred: 1,
     initialBookmarks: [
-      { page: 1, label: 'Core Open Source Principles', note: 'Overview of open collaboration and transparency.', color: 'indigo' },
+      { page: 1, label: 'Core Collaboration Principles', note: 'Overview of team collaboration and transparency.', color: 'indigo' },
       { page: 3, label: 'Branching & Pull Requests', note: 'Clean commit hygiene and review checklist.', color: 'emerald' },
     ],
     pages: [
       {
-        heading: 'Chapter 1: Foundations of Open Source Software',
+        heading: 'Chapter 1: Foundations of Collaborative Software',
         paragraphs: [
-          'Open source software thrives when source code is freely inspectable, modifiable, and redistributable under permissive or copyleft licenses such as MIT, Apache 2.0, or GPLv3.',
+          'Collaborative software thrives when source code is cleanly structured, inspectable, and maintainable under clear licensing such as MIT or Apache 2.0.',
           'Transparency reduces duplicated engineering effort across teams and universities. When contributors share bug fixes and architectural improvements upstream, every adopter benefits from shared security audits and long-term reliability.',
-          'This handbook outlines practical workflows used by healthy open-source repositories, from clear README documentation and reproducible local setups to respectful issue triage.',
+          'This handbook outlines practical workflows used by healthy engineering repositories, from clear README documentation and reproducible local setups to respectful issue triage.',
         ],
       },
       {
-        heading: 'Chapter 2: Choosing an Open Source License',
+        heading: 'Chapter 2: Choosing a Software License',
         paragraphs: [
           'The MIT License remains one of the most widely adopted licenses in modern web and developer tooling due to its clarity and minimal restrictions. It grants permission to use, copy, modify, merge, publish, and distribute software provided the copyright notice is preserved.',
           'Apache 2.0 adds an explicit patent grant and notice preservation rules, making it popular for large infrastructure projects and enterprise SDKs.',

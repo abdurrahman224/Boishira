@@ -4,7 +4,7 @@ import { LibraryView } from './components/LibraryView';
 import { PdfReaderView } from './components/PdfReaderView';
 import { ImportUrlModal } from './components/ImportUrlModal';
 import { ImageBookModal } from './components/ImageBookModal';
-import { OpenSourceModal } from './components/OpenSourceModal';
+import { UploadProgressModal } from './components/UploadProgressModal';
 import type {
   AiMessageRecord,
   BookmarkRecord,
@@ -25,11 +25,13 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadState, setUploadState] = useState<{
+    fileName: string;
+    progress: number;
+    finalizing: boolean;
+  } | null>(null);
   const [bannerError, setBannerError] = useState('');
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [openSourceModalOpen, setOpenSourceModalOpen] = useState(false);
   const [imageBookState, setImageBookState] = useState<{ open: boolean; files: File[] }>({
     open: false,
     files: [],
@@ -44,6 +46,7 @@ export default function App() {
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -128,6 +131,13 @@ export default function App() {
     }
   };
 
+  const revealUploadedDocumentInLibrary = useCallback((doc: PdfDocumentRecord) => {
+    setSearchQuery('');
+    setActiveNav('library');
+    setSelectedCategory((prev) => (prev === 'Uploaded' ? 'Uploaded' : 'All'));
+    setDocuments((prev) => [doc, ...prev.filter((d) => d.id !== doc.id)]);
+  }, []);
+
   const handleUploadFile = async (file: File) => {
     setBannerError('');
     const maxBytes = 250 * 1024 * 1024;
@@ -140,14 +150,16 @@ export default function App() {
       return;
     }
 
-    setIsUploading(true);
-    setUploadProgress(0);
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    setUploadState({ fileName: file.name, progress: 0, finalizing: false });
     let activeUploadId: string | null = null;
 
     try {
       const initRes = await fetch('/api/documents/upload/init', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           fileName: file.name,
           fileSize: file.size,
@@ -177,33 +189,63 @@ export default function App() {
         const end = Math.min(file.size, offset + chunkSize);
         const slice = file.slice(offset, end);
 
-        const chunkRes = await fetch(`/api/documents/upload/${uploadId}/chunk`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'x-chunk-offset': String(offset),
-          },
-          body: slice,
-        });
+        let chunkOk = false;
+        let lastChunkError = '';
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (controller.signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          try {
+            const chunkRes = await fetch(`/api/documents/upload/${uploadId}/chunk`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'x-chunk-offset': String(offset),
+              },
+              signal: controller.signal,
+              body: slice,
+            });
 
-        const chunkParsed = await parseSafeJson<{ ok?: boolean; receivedBytes?: number; error?: string }>(
-          chunkRes
-        );
-        if (!chunkRes.ok || !chunkParsed.data?.ok) {
-          throw new Error(
-            chunkParsed.data?.error ||
+            const chunkParsed = await parseSafeJson<{ ok?: boolean; receivedBytes?: number; error?: string }>(
+              chunkRes
+            );
+            if (chunkRes.ok && chunkParsed.data?.ok) {
+              chunkOk = true;
+              break;
+            }
+            // If server already persisted this chunk on a previous attempt, advance cleanly
+            if (chunkRes.status === 409 && typeof chunkParsed.data?.receivedBytes === 'number' && chunkParsed.data.receivedBytes >= end) {
+              chunkOk = true;
+              break;
+            }
+            lastChunkError =
+              chunkParsed.data?.error ||
               (lang === 'bn'
                 ? `ফাইলের অংশ আপলোড ব্যর্থ হয়েছে (HTTP ${chunkRes.status})।`
-                : `Chunk upload failed (HTTP ${chunkRes.status}).`)
-          );
+                : `Chunk upload failed (HTTP ${chunkRes.status}).`);
+            if (chunkRes.status >= 400 && chunkRes.status < 500 && chunkRes.status !== 408) {
+              break;
+            }
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') throw err;
+            lastChunkError = err instanceof Error ? err.message : 'Network error during upload.';
+          }
+          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+        }
+
+        if (!chunkOk) {
+          throw new Error(lastChunkError || 'Chunk upload failed.');
         }
 
         offset = end;
-        setUploadProgress(Math.min(99, Math.round((offset / file.size) * 100)));
+        const pct = Math.min(99, Math.round((offset / file.size) * 100));
+        setUploadState((prev) => (prev ? { ...prev, progress: pct } : prev));
       }
 
+      setUploadState((prev) => (prev ? { ...prev, progress: 100, finalizing: true } : prev));
       const completeRes = await fetch(`/api/documents/upload/${uploadId}/complete`, {
         method: 'POST',
+        signal: controller.signal,
       });
       const completeParsed = await parseSafeJson<{ document?: PdfDocumentRecord; error?: string }>(
         completeRes
@@ -219,18 +261,20 @@ export default function App() {
       }
 
       activeUploadId = null;
-      setUploadProgress(100);
       const uploadedDoc = completeParsed.data.document;
-      await fetchDocuments();
+      setUploadState(null);
+      revealUploadedDocumentInLibrary(uploadedDoc);
       await handleOpenDocument(uploadedDoc);
     } catch (err) {
       if (activeUploadId) {
         void fetch(`/api/documents/upload/${activeUploadId}`, { method: 'DELETE' }).catch(() => {});
       }
-      setBannerError(err instanceof Error ? err.message : 'Failed to upload PDF.');
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setBannerError(err instanceof Error ? err.message : 'Failed to upload PDF.');
+      }
     } finally {
-      setIsUploading(false);
-      setUploadProgress(null);
+      uploadAbortRef.current = null;
+      setUploadState(null);
     }
   };
 
@@ -250,7 +294,7 @@ export default function App() {
     if (!res.ok || !data.document) {
       throw new Error(data.error || 'Import failed.');
     }
-    await fetchDocuments();
+    revealUploadedDocumentInLibrary(data.document);
     await handleOpenDocument(data.document);
   };
 
@@ -296,7 +340,9 @@ export default function App() {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
-            const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+            const isImgFile = (f: File) =>
+              f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name);
+            const imageFiles = files.filter(isImgFile);
             if (imageFiles.length > 0 && !files[0].name.toLowerCase().endsWith('.pdf')) {
               setImageBookState({ open: true, files: imageFiles });
             } else {
@@ -310,10 +356,8 @@ export default function App() {
       <TopBar
         lang={lang}
         activeNav={activeNav}
-        isUploading={isUploading}
-        uploadProgress={uploadProgress}
+        isUploading={Boolean(uploadState)}
         onSelectNav={handleSelectNav}
-        onOpenSourceModal={() => setOpenSourceModalOpen(true)}
         onTriggerUpload={() => fileInputRef.current?.click()}
       />
 
@@ -388,9 +432,19 @@ export default function App() {
           initialFiles={imageBookState.files}
           onClose={() => setImageBookState({ open: false, files: [] })}
           onCreated={async (createdDoc) => {
-            await fetchDocuments();
+            revealUploadedDocumentInLibrary(createdDoc);
             await handleOpenDocument(createdDoc);
           }}
+        />
+      )}
+
+      {uploadState && (
+        <UploadProgressModal
+          lang={lang}
+          fileName={uploadState.fileName}
+          progress={uploadState.progress}
+          finalizing={uploadState.finalizing}
+          onCancel={() => uploadAbortRef.current?.abort()}
         />
       )}
 
@@ -400,10 +454,6 @@ export default function App() {
           onClose={() => setImportModalOpen(false)}
           onImport={handleImportUrl}
         />
-      )}
-
-      {openSourceModalOpen && (
-        <OpenSourceModal lang={lang} onClose={() => setOpenSourceModalOpen(false)} />
       )}
     </div>
   );

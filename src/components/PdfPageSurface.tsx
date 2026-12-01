@@ -139,38 +139,49 @@ export function PdfPageSurface({
         setPageSize(measured);
         onPageSizeMeasured(pageNumber, measured);
 
-        const outputScale = Math.min(Math.max(window.devicePixelRatio || 1, 2.25), 3);
         const viewport = page.getViewport({ scale: zoom });
-        const displayWidth = Math.floor(viewport.width);
-        const displayHeight = Math.floor(viewport.height);
+        const displayWidth = Math.max(1, Math.floor(viewport.width));
+        const displayHeight = Math.max(1, Math.floor(viewport.height));
+
+        // Cap canvas dimensions & pixel count so large 20-25 MB PDF pages never exceed browser canvas limits
+        const rawScale = Math.min(Math.max(window.devicePixelRatio || 1, 2), 2.5);
+        const maxByPixels = Math.sqrt(10_000_000 / Math.max(1, displayWidth * displayHeight));
+        const maxByDim = Math.min(4096 / displayWidth, 4096 / displayHeight);
+        const outputScale = Math.max(1, Math.min(rawScale, maxByPixels, maxByDim));
 
         const canvas = canvasRef.current;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
         const bufferCanvas = window.document.createElement('canvas');
-        bufferCanvas.width = Math.floor(viewport.width * outputScale);
-        bufferCanvas.height = Math.floor(viewport.height * outputScale);
+        bufferCanvas.width = Math.max(1, Math.floor(displayWidth * outputScale));
+        bufferCanvas.height = Math.max(1, Math.floor(displayHeight * outputScale));
         const bufferCtx = bufferCanvas.getContext('2d');
         if (!bufferCtx) return;
 
-        const transform = [outputScale, 0, 0, outputScale, 0, 0];
-        const task = page.render({
-          canvas: bufferCanvas,
-          canvasContext: bufferCtx,
-          viewport,
-          transform,
-        });
-        renderTaskRef.current = task;
-        await task.promise;
+        try {
+          const transform =
+            outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined;
+          const task = page.render({
+            canvas: bufferCanvas,
+            canvasContext: bufferCtx,
+            viewport,
+            transform,
+          });
+          renderTaskRef.current = task;
+          await task.promise;
 
-        if (cancelled || !canvasRef.current) return;
+          if (cancelled || !canvasRef.current) return;
 
-        canvas.width = bufferCanvas.width;
-        canvas.height = bufferCanvas.height;
-        canvas.style.width = `${displayWidth}px`;
-        canvas.style.height = `${displayHeight}px`;
-        ctx.drawImage(bufferCanvas, 0, 0);
+          canvas.width = bufferCanvas.width;
+          canvas.height = bufferCanvas.height;
+          canvas.style.width = `${displayWidth}px`;
+          canvas.style.height = `${displayHeight}px`;
+          ctx.drawImage(bufferCanvas, 0, 0);
+        } finally {
+          bufferCanvas.width = 0;
+          bufferCanvas.height = 0;
+        }
 
         if (cancelled || !textLayerRef.current) return;
         const textContainer = textLayerRef.current;
@@ -179,29 +190,33 @@ export function PdfPageSurface({
         textContainer.style.height = `${displayHeight}px`;
         textContainer.style.setProperty('--total-scale-factor', String(zoom));
 
-        const textContent = await page.getTextContent();
-        if (cancelled) return;
-        const hasTextItems = textContent.items.some(
-          (item) => 'str' in item && typeof item.str === 'string' && item.str.trim().length > 0
-        );
-        setHasEmbeddedText(hasTextItems);
+        try {
+          const textContent = await page.getTextContent();
+          if (cancelled) return;
+          const hasTextItems = textContent.items.some(
+            (item) => 'str' in item && typeof item.str === 'string' && item.str.trim().length > 0
+          );
+          setHasEmbeddedText(hasTextItems);
 
-        const tl = new TextLayer({
-          textContentSource: textContent,
-          container: textContainer,
-          viewport,
-        });
-        textLayerInstanceRef.current = tl;
-        await tl.render();
-        if (cancelled) return;
-
-        if (searchTerm.trim()) {
-          const needle = searchTerm.trim().toLowerCase();
-          textContainer.querySelectorAll('span').forEach((span) => {
-            if (span.textContent?.toLowerCase().includes(needle)) {
-              span.classList.add('search-hit');
-            }
+          const tl = new TextLayer({
+            textContentSource: textContent,
+            container: textContainer,
+            viewport,
           });
+          textLayerInstanceRef.current = tl;
+          await tl.render();
+          if (cancelled) return;
+
+          if (searchTerm.trim()) {
+            const needle = searchTerm.trim().toLowerCase();
+            textContainer.querySelectorAll('span').forEach((span) => {
+              if (span.textContent?.toLowerCase().includes(needle)) {
+                span.classList.add('search-hit');
+              }
+            });
+          }
+        } catch {
+          // Keep visual canvas rendered even if text layer extraction fails for a page
         }
       } catch (err) {
         if (
