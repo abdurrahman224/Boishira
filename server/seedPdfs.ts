@@ -24,6 +24,8 @@ interface SeedBookSpec {
   description: string;
   filename: string;
   polytechnic?: string;
+  education_board?: string;
+  institution_type?: string;
   department?: string;
   semester?: string;
   batch?: string;
@@ -40,6 +42,8 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Technology',
     description: 'A practical engineering field guide covering Git branching workflows, code review etiquette, and sustainable team stewardship.',
     filename: 'open-source-collaboration-handbook.pdf',
+    education_board: 'bteb',
+    institution_type: 'polytechnic',
     polytechnic: 'Dhaka Polytechnic Institute',
     department: 'Computer Science & Technology',
     semester: '4th Semester',
@@ -97,6 +101,8 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Engineering',
     description: 'Patterns for scalable React 19 interfaces, strict TypeScript boundaries, predictable state management, and fast browser rendering.',
     filename: 'modern-react-typescript-architecture.pdf',
+    education_board: 'bteb',
+    institution_type: 'polytechnic',
     polytechnic: 'Chattogram Polytechnic Institute',
     department: 'Computer Science & Technology',
     semester: '5th Semester',
@@ -142,6 +148,8 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Engineering',
     description: 'Essential guide to relational modeling, foreign key integrity, B-tree indexing, parameterized queries, and schema migrations.',
     filename: 'principles-of-sql-craft.pdf',
+    education_board: 'bteb',
+    institution_type: 'polytechnic',
     polytechnic: 'Rajshahi Polytechnic Institute',
     department: 'Computer Science & Technology',
     semester: '4th Semester',
@@ -226,6 +234,8 @@ const SEED_BOOKS: SeedBookSpec[] = [
     category: 'Science',
     description: 'Concise primer on vector spaces, numerical stability, information theory, and practical retrieval over long documents.',
     filename: 'scientific-computing-ai-systems.pdf',
+    education_board: 'bteb',
+    institution_type: 'polytechnic',
     polytechnic: 'Khulna Polytechnic Institute',
     department: 'Electrical Technology',
     semester: '3rd Semester',
@@ -442,14 +452,16 @@ export async function ensureSeedLibrary(): Promise<void> {
       const existing = getDocumentById(book.id);
       if (
         existing &&
-        !existing.semester &&
-        (book.polytechnic || book.department || book.semester || book.batch)
+        (!existing.semester || !existing.education_board) &&
+        (book.education_board || book.institution_type || book.polytechnic || book.department || book.semester || book.batch)
       ) {
         updateDocument(book.id, {
-          polytechnic: book.polytechnic ?? '',
-          department: book.department ?? '',
-          semester: book.semester ?? '',
-          batch: book.batch ?? '',
+          education_board: existing.education_board || book.education_board || '',
+          institution_type: existing.institution_type || book.institution_type || '',
+          polytechnic: existing.polytechnic || book.polytechnic || '',
+          department: existing.department || book.department || '',
+          semester: existing.semester || book.semester || '',
+          batch: existing.batch || book.batch || '',
         });
       }
     }
@@ -474,6 +486,8 @@ export async function ensureSeedLibrary(): Promise<void> {
       owner_role: 'system',
       visibility: 'public',
       approval_status: 'approved',
+      education_board: book.education_board ?? '',
+      institution_type: book.institution_type ?? '',
       polytechnic: book.polytechnic ?? '',
       department: book.department ?? '',
       semester: book.semester ?? '',

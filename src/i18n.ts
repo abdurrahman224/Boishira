@@ -127,6 +127,14 @@ export const COPY: Record<
     signOut: string;
     signedInAs: string;
     polytechnicLabel: string;
+    educationBoardLabel: string;
+    institutionTypeLabel: string;
+    searchInstitutionPlaceholder: string;
+    useCustomInstitution: string;
+    noInstitutionResults: string;
+    semesterGroupToggle: string;
+    allSemestersLabel: string;
+    unspecifiedSemesterLabel: string;
     departmentLabel: string;
     semesterLabel: string;
     batchLabel: string;
@@ -150,6 +158,7 @@ export const COPY: Record<
     matchSameSemester: string;
     matchSamePolytechnic: string;
     matchSameDepartment: string;
+    matchSameBoard: string;
     // Upload Metadata Modal
     uploadBookDetailsTitle: string;
     startUploadBtn: string;
@@ -208,7 +217,7 @@ export const COPY: Record<
     cancelUpload: 'Cancel upload',
     loadingPdfProgress: 'Loading PDF...',
     importUrl: 'URL',
-    searchPlaceholder: 'Search books, semester, polytechnic...',
+    searchPlaceholder: 'Search books, board, university, school, semester...',
     dropOverlay: 'Drop PDF or images to upload',
     allCategories: 'All',
     uploadedCategory: 'My & Public Uploads',
@@ -315,9 +324,17 @@ export const COPY: Record<
     registerTab: 'Create Account',
     signOut: 'Sign Out',
     signedInAs: 'Signed in as',
-    polytechnicLabel: 'Polytechnic Institute',
-    departmentLabel: 'Department / Technology',
-    semesterLabel: 'Semester',
+    polytechnicLabel: 'Institution (School / College / University / Polytechnic)',
+    educationBoardLabel: 'Education Board / Authority',
+    institutionTypeLabel: 'Institution Type',
+    searchInstitutionPlaceholder: 'Search school, college, university, polytechnic...',
+    useCustomInstitution: 'Use custom name',
+    noInstitutionResults: 'No prelisted match — type any institution name to use it.',
+    semesterGroupToggle: 'Divide by Semester / Class',
+    allSemestersLabel: 'All Semesters',
+    unspecifiedSemesterLabel: 'General / Unspecified Semester',
+    departmentLabel: 'Department / Group',
+    semesterLabel: 'Semester / Class',
     batchLabel: 'Batch / Session',
     anyOption: 'Any / Select',
     visibilityLabel: 'Book Visibility',
@@ -330,14 +347,15 @@ export const COPY: Record<
     statusRejected: 'Rejected',
     authorPendingNotice: 'Author books are submitted for Admin approval before appearing in Free Books.',
     suggestedBooksTitle: 'Suggested for Your Semester & Batch',
-    suggestedBooksSubtitle: 'Shared class PDFs and approved books matching your semester & batch across polytechnics — no need to scan twice.',
-    academicFilterTitle: 'Select Polytechnic, Semester & Batch',
+    suggestedBooksSubtitle: 'Shared class PDFs and approved books matching your board, institution, semester & batch — no need to scan twice.',
+    academicFilterTitle: 'Bangladesh Education Board, Institution & Semester Filter',
     saveAcademicProfile: 'Save to Profile',
     matchSameBatchSemester: 'Same Semester & Batch',
     matchSameSemester: 'Same Semester',
-    matchSamePolytechnic: 'Same Polytechnic',
+    matchSamePolytechnic: 'Same Institution',
     matchSameDepartment: 'Same Department',
-    uploadBookDetailsTitle: 'Book Sharing & Semester Details',
+    matchSameBoard: 'Same Board',
+    uploadBookDetailsTitle: 'Book Sharing & Academic Details',
     startUploadBtn: 'Upload Now',
     categoryLabel: 'Subject / Category',
     authorStudioTitle: 'Author Studio',
@@ -372,7 +390,7 @@ export const COPY: Record<
     adminNoPendingBooks: 'All author submissions have been reviewed.',
     adminInspectPdf: 'Read / Inspect',
     adminRecentStudyTitle: 'Live Reading Activity',
-    accountSettingsTitle: 'Account & Polytechnic Profile',
+    accountSettingsTitle: 'Account & Academic Profile',
     accountSavedNotice: 'Profile saved.',
   },
   bn: {
@@ -391,7 +409,7 @@ export const COPY: Record<
     cancelUpload: 'আপলোড বাতিল',
     loadingPdfProgress: 'পিডিএফ লোড হচ্ছে...',
     importUrl: 'লিংক',
-    searchPlaceholder: 'বই, সেমিস্টার বা পলিটেকনিক খুঁজুন...',
+    searchPlaceholder: 'বই, শিক্ষা বোর্ড, স্কুল, ভার্সিটি বা সেমিস্টার খুঁজুন...',
     dropOverlay: 'পিডিএফ বা ছবি এখানে ছাড়ুন',
     allCategories: 'সব',
     uploadedCategory: 'আপলোড ও শেয়ার্ড',
@@ -498,9 +516,17 @@ export const COPY: Record<
     registerTab: 'রেজিস্ট্রেশন',
     signOut: 'লগআউট',
     signedInAs: 'লগইনকৃত অ্যাকাউন্ট',
-    polytechnicLabel: 'পলিটেকনিক ইনস্টিটিউট',
-    departmentLabel: 'ডিপার্টমেন্ট / টেকনোলজি',
-    semesterLabel: 'সেমিস্টার',
+    polytechnicLabel: 'শিক্ষা প্রতিষ্ঠান (স্কুল / কলেজ / ভার্সিটি / পলিটেকনিক)',
+    educationBoardLabel: 'শিক্ষা বোর্ড / কর্তৃপক্ষ',
+    institutionTypeLabel: 'প্রতিষ্ঠানের ধরন',
+    searchInstitutionPlaceholder: 'স্কুল, কলেজ, পাবলিক/প্রাইভেট ভার্সিটি খুঁজুন...',
+    useCustomInstitution: 'নিজের প্রতিষ্ঠানের নাম ব্যবহার করুন',
+    noInstitutionResults: 'তালিকায় না পেলে আপনার প্রতিষ্ঠানের নাম টাইপ করে নির্বাচন করুন।',
+    semesterGroupToggle: 'সেমিস্টার ওয়াইজ ভাগ করে দেখুন',
+    allSemestersLabel: 'সব সেমিস্টার / শ্রেণি',
+    unspecifiedSemesterLabel: 'সাধারণ / নির্ধারিত সেমিস্টার নেই',
+    departmentLabel: 'ডিপার্টমেন্ট / বিভাগ',
+    semesterLabel: 'সেমিস্টার / শ্রেণি',
     batchLabel: 'ব্যাচ / সেশন',
     anyOption: 'সব / নির্বাচন করুন',
     visibilityLabel: 'প্রাইভেসি সেটিংস',
@@ -513,14 +539,15 @@ export const COPY: Record<
     statusRejected: 'বাতিলকৃত',
     authorPendingNotice: 'লেখকের প্রকাশিত বই অ্যাডমিন অ্যাপ্রুভ করার পর ফ্রি বই সেকশনে সবার জন্য উন্মুক্ত হবে।',
     suggestedBooksTitle: 'আপনার সেমিস্টার ও ব্যাচের জন্য প্রস্তাবিত বই',
-    suggestedBooksSubtitle: 'একই সেমিস্টার ও ব্যাচের শিক্ষার্থী বা অথরদের তৈরি করা পাবলিক পিডিএফ বই—আবার নতুন করে স্ক্যান করার প্রয়োজন নেই।',
-    academicFilterTitle: 'পলিটেকনিক, সেমিস্টার ও ব্যাচ নির্বাচন করুন',
+    suggestedBooksSubtitle: 'একই বোর্ড, প্রতিষ্ঠান, সেমিস্টার ও ব্যাচের শিক্ষার্থী বা অথরদের তৈরি করা পাবলিক পিডিএফ বই—আবার নতুন করে স্ক্যান করার প্রয়োজন নেই।',
+    academicFilterTitle: 'বাংলাদেশের শিক্ষা বোর্ড, প্রতিষ্ঠান ও সেমিস্টার ফিল্টার',
     saveAcademicProfile: 'প্রোফাইলে সেভ করুন',
     matchSameBatchSemester: 'একই সেমিস্টার ও ব্যাচ',
     matchSameSemester: 'একই সেমিস্টার',
-    matchSamePolytechnic: 'একই পলিটেকনিক',
-    matchSameDepartment: 'একই ডিপার্টমেন্ট',
-    uploadBookDetailsTitle: 'বই শেয়ার ও সেমিস্টার তথ্য',
+    matchSamePolytechnic: 'একই প্রতিষ্ঠান',
+    matchSameDepartment: 'একই ডিপার্টমেন্ট / বিভাগ',
+    matchSameBoard: 'একই শিক্ষা বোর্ড',
+    uploadBookDetailsTitle: 'বই শেয়ার ও শিক্ষাগত তথ্য',
     startUploadBtn: 'আপলোড শুরু করুন',
     categoryLabel: 'বিষয় / ক্যাটাগরি',
     authorStudioTitle: 'অথর স্টুডিও',
@@ -555,7 +582,7 @@ export const COPY: Record<
     adminNoPendingBooks: 'কোনো বই অ্যাপ্রুভালের জন্য অপেক্ষমাণ নেই।',
     adminInspectPdf: 'পিডিএফ দেখুন',
     adminRecentStudyTitle: 'সাম্প্রতিক পড়াশোনার কার্যক্রম',
-    accountSettingsTitle: 'অ্যাকাউন্ট ও পলিটেকনিক প্রোফাইল',
+    accountSettingsTitle: 'অ্যাকাউন্ট ও শিক্ষাগত প্রোফাইল',
     accountSavedNotice: 'প্রোফাইল আপডেট হয়েছে।',
   },
 };
